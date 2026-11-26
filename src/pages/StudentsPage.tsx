@@ -61,7 +61,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({
   // Search & Filters
   const [search, setSearch] = useState<string>('');
   const [selectedClass, setSelectedClass] = useState<string>('all');
-  const [selectedHalaqah, setSelectedHalaqah] = useState<string>('all');
+  const [selectedDivision, setSelectedDivision] = useState<'all' | 'tahfizh' | 'kesantrian' | 'akademik'>('all');
   const [sortBy, setSortBy] = useState<string>('name');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
 
@@ -381,13 +381,20 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({
   };
 
   const generateStudentsPDF = () => {
-    const halaqahName =
-      selectedHalaqah !== 'all'
-        ? halaqahs.find((h) => h.id === selectedHalaqah)?.name || selectedHalaqah
-        : 'Semua Halaqah';
+    const divisionLabel =
+      selectedDivision === 'tahfizh'
+        ? 'Divisi Tahfizh'
+        : selectedDivision === 'kesantrian'
+        ? 'Divisi Kesantrian'
+        : selectedDivision === 'akademik'
+        ? 'Divisi Akademik'
+        : 'Semua Divisi';
     return buildStudentsListReportPDF(filteredStudents, fallbackSettings, {
       classFilter: selectedClass !== 'all' ? `Kelas ${selectedClass}` : 'Semua Kelas',
-      halaqahFilter: halaqahName,
+      divisionFilter: selectedDivision,
+      divisionLabel,
+      sortBy,
+      sortDir,
       search: search.trim() || undefined,
     });
   };
@@ -406,6 +413,55 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({
     }
   };
 
+  // Helpers for Division Filter & Sorting (Tahfizh, Kesantrian, Akademik)
+  const DIVISION_FIELDS = {
+    tahfizh: {
+      points: 'tahfizh_points',
+      gross: 'gross_tahfizh_points',
+      violations: 'tahfizh_violation_count',
+      deductions: 'tahfizh_deductions',
+      positives: 'tahfizh_positive_count',
+      label: 'Divisi Tahfizh',
+    },
+    kesantrian: {
+      points: 'kesantrian_points',
+      gross: 'gross_kesantrian_points',
+      violations: 'kesantrian_violation_count',
+      deductions: 'kesantrian_deductions',
+      positives: 'kesantrian_positive_count',
+      label: 'Divisi Kesantrian',
+    },
+    akademik: {
+      points: 'akademik_points',
+      gross: 'gross_akademik_points',
+      violations: 'akademik_violation_count',
+      deductions: 'akademik_deductions',
+      positives: 'akademik_positive_count',
+      label: 'Divisi Akademik',
+    },
+  } as const;
+
+  const hasDivisionActivity = (
+    student: Student,
+    division: 'tahfizh' | 'kesantrian' | 'akademik'
+  ): boolean => {
+    const f = DIVISION_FIELDS[division];
+    return (
+      (Number(student[f.points]) || 0) > 0 ||
+      (Number(student[f.gross]) || 0) > 0 ||
+      (Number(student[f.violations]) || 0) > 0 ||
+      (Number(student[f.deductions]) || 0) > 0 ||
+      (Number(student[f.positives]) || 0) > 0
+    );
+  };
+
+  const handleDivisionChange = (newDiv: 'all' | 'tahfizh' | 'kesantrian' | 'akademik') => {
+    setSelectedDivision(newDiv);
+    if (sortBy === 'points' || sortBy === 'tahfizh' || sortBy === 'kesantrian' || sortBy === 'akademik') {
+      setSortBy(newDiv === 'all' ? 'points' : newDiv);
+    }
+  };
+
   // Filter & Sorting logic
   const filteredStudents = students
     .filter((s) => {
@@ -415,23 +471,49 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({
         (s.halaqah_name && s.halaqah_name.toLowerCase().includes(search.toLowerCase()));
 
       const matchClass = selectedClass === 'all' || s.class === selectedClass;
-      const matchHalaqah = selectedHalaqah === 'all' || s.halaqah_id === selectedHalaqah;
+      const matchDivision =
+        selectedDivision === 'all' || hasDivisionActivity(s, selectedDivision);
 
-      return matchSearch && matchClass && matchHalaqah;
+      return matchSearch && matchClass && matchDivision;
     })
     .sort((a, b) => {
-      let comparison = 0;
+      const dir = sortDir === 'asc' ? 1 : -1;
       if (sortBy === 'name') {
-        comparison = a.name.localeCompare(b.name);
-      } else if (sortBy === 'nis') {
-        comparison = a.student_number.localeCompare(b.student_number);
-      } else if (sortBy === 'class') {
-        comparison = compareClasses(a.class, b.class) || a.name.localeCompare(b.name);
-      } else if (sortBy === 'points') {
-        comparison = (a.total_points || 0) - (b.total_points || 0);
+        return a.name.localeCompare(b.name) * dir;
       }
-      return sortDir === 'asc' ? comparison : -comparison;
+      if (sortBy === 'nis') {
+        return a.student_number.localeCompare(b.student_number) * dir;
+      }
+      if (sortBy === 'class') {
+        return compareClasses(a.class, b.class) * dir || a.name.localeCompare(b.name);
+      }
+      if (sortBy === 'tahfizh' || sortBy === 'kesantrian' || sortBy === 'akademik') {
+        const field = DIVISION_FIELDS[sortBy].points;
+        const diff = (Number(a[field]) || 0) - (Number(b[field]) || 0);
+        return diff !== 0
+          ? diff * dir
+          : ((Number(b.total_points) || 0) - (Number(a.total_points) || 0)) || a.name.localeCompare(b.name);
+      }
+      if (sortBy === 'points') {
+        const diff = (Number(a.total_points) || 0) - (Number(b.total_points) || 0);
+        return diff !== 0 ? diff * dir : a.name.localeCompare(b.name);
+      }
+      return 0;
     });
+
+  const activeDivHighlight: 'tahfizh' | 'kesantrian' | 'akademik' | null =
+    selectedDivision !== 'all'
+      ? selectedDivision
+      : sortBy === 'tahfizh' || sortBy === 'kesantrian' || sortBy === 'akademik'
+      ? sortBy
+      : null;
+
+  const filteredDivisionTotalPoints = activeDivHighlight
+    ? filteredStudents.reduce(
+        (sum, s) => sum + (Number(s[DIVISION_FIELDS[activeDivHighlight].points]) || 0),
+        0
+      )
+    : 0;
 
   const allFilteredSelected = filteredStudents.length > 0 && filteredStudents.every((s) => selectedIds.has(s.id));
 
@@ -548,20 +630,18 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({
             </select>
           </div>
 
-          {/* Filter Halaqah */}
+          {/* Filter Divisi */}
           <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2">
-            <span className="text-[11px] sm:text-xs font-black text-slate-800 dark:text-slate-200 sm:whitespace-nowrap">Halaqah:</span>
+            <span className="text-[11px] sm:text-xs font-black text-slate-800 dark:text-slate-200 sm:whitespace-nowrap">Divisi:</span>
             <select
-              value={selectedHalaqah}
-              onChange={(e) => setSelectedHalaqah(e.target.value)}
+              value={selectedDivision}
+              onChange={(e) => handleDivisionChange(e.target.value as 'all' | 'tahfizh' | 'kesantrian' | 'akademik')}
               className="w-full min-h-[44px] text-xs sm:text-sm px-3 py-2.5 rounded-xl border border-slate-300 dark:border-white/[0.18] focus:border-indigo-500 bg-white/95 dark:bg-[#141b2d] text-slate-900 dark:text-white font-bold shadow-inner"
             >
-              <option value="all">Semua Halaqah</option>
-              {halaqahs.map((h) => (
-                <option key={h.id} value={h.id}>
-                  {h.name}
-                </option>
-              ))}
+              <option value="all">Semua Divisi</option>
+              <option value="tahfizh">Divisi Tahfizh</option>
+              <option value="kesantrian">Divisi Kesantrian</option>
+              <option value="akademik">Divisi Akademik</option>
             </select>
           </div>
 
@@ -579,8 +659,14 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({
             >
               <option value="name-asc">Nama (A - Z)</option>
               <option value="name-desc">Nama (Z - A)</option>
-              <option value="points-desc">Poin Tertinggi (Z - A)</option>
-              <option value="points-asc">Poin Terendah (A - Z)</option>
+              <option value="points-desc">Total Poin Tertinggi</option>
+              <option value="points-asc">Total Poin Terendah</option>
+              <option value="tahfizh-desc">Poin Tahfizh Tertinggi</option>
+              <option value="tahfizh-asc">Poin Tahfizh Terendah</option>
+              <option value="kesantrian-desc">Poin Kesantrian Tertinggi</option>
+              <option value="kesantrian-asc">Poin Kesantrian Terendah</option>
+              <option value="akademik-desc">Poin Akademik Tertinggi</option>
+              <option value="akademik-asc">Poin Akademik Terendah</option>
               <option value="class-asc">Kelas</option>
               <option value="nis-asc">NIS</option>
             </select>
@@ -588,16 +674,30 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({
         </div>
 
         {/* Total stats count indicator */}
-        <div className="flex items-center justify-between text-xs text-slate-700 dark:text-slate-200 font-bold pt-2 border-t border-slate-200/90 dark:border-white/[0.12]">
-          <span>
-            Menampilkan <strong className="text-slate-900 dark:text-white font-black">{filteredStudents.length}</strong> dari <strong className="text-slate-900 dark:text-white font-black">{students.length}</strong> santri
-          </span>
-          {(search || selectedClass !== 'all' || selectedHalaqah !== 'all') && (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700 dark:text-slate-200 font-bold pt-2 border-t border-slate-200/90 dark:border-white/[0.12]">
+          <div className="flex flex-wrap items-center gap-2">
+            <span>
+              Menampilkan <strong className="text-slate-900 dark:text-white font-black">{filteredStudents.length}</strong> dari <strong className="text-slate-900 dark:text-white font-black">{students.length}</strong> santri
+            </span>
+            {activeDivHighlight && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                <span>
+                  {selectedDivision !== 'all' ? `Filter: ${DIVISION_FIELDS[activeDivHighlight].label}` : `Sortir: ${DIVISION_FIELDS[activeDivHighlight].label}`}
+                </span>
+                <span>•</span>
+                <span>{filteredDivisionTotalPoints} Poin</span>
+              </span>
+            )}
+          </div>
+          {(search || selectedClass !== 'all' || selectedDivision !== 'all' || sortBy === 'tahfizh' || sortBy === 'kesantrian' || sortBy === 'akademik') && (
             <button
               onClick={() => {
                 setSearch('');
                 setSelectedClass('all');
-                setSelectedHalaqah('all');
+                setSelectedDivision('all');
+                if (sortBy === 'tahfizh' || sortBy === 'kesantrian' || sortBy === 'akademik') {
+                  setSortBy('points');
+                }
               }}
               className="text-indigo-600 dark:text-indigo-400 hover:underline font-bold cursor-pointer"
             >
@@ -691,13 +791,37 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({
 
                 {(s.tahfizh_points !== undefined || s.kesantrian_points !== undefined || s.akademik_points !== undefined) && (
                   <div className="flex items-center gap-1 text-[10px] font-bold text-slate-600 dark:text-slate-400">
-                    <span className="text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 px-1.5 py-0.5 rounded border border-emerald-200 dark:border-emerald-900/40">
+                    <span
+                      className={`text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 px-1.5 py-0.5 rounded border border-emerald-200 dark:border-emerald-900/40 transition-all ${
+                        activeDivHighlight === 'tahfizh'
+                          ? 'ring-2 ring-emerald-500/70 scale-105 font-black'
+                          : activeDivHighlight
+                          ? 'opacity-55'
+                          : ''
+                      }`}
+                    >
                       T: {s.tahfizh_points || 0}
                     </span>
-                    <span className="text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/40 px-1.5 py-0.5 rounded border border-blue-200 dark:border-blue-900/40">
+                    <span
+                      className={`text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/40 px-1.5 py-0.5 rounded border border-blue-200 dark:border-blue-900/40 transition-all ${
+                        activeDivHighlight === 'kesantrian'
+                          ? 'ring-2 ring-blue-500/70 scale-105 font-black'
+                          : activeDivHighlight
+                          ? 'opacity-55'
+                          : ''
+                      }`}
+                    >
                       K: {s.kesantrian_points || 0}
                     </span>
-                    <span className="text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/40 px-1.5 py-0.5 rounded border border-purple-200 dark:border-purple-900/40">
+                    <span
+                      className={`text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/40 px-1.5 py-0.5 rounded border border-purple-200 dark:border-purple-900/40 transition-all ${
+                        activeDivHighlight === 'akademik'
+                          ? 'ring-2 ring-purple-500/70 scale-105 font-black'
+                          : activeDivHighlight
+                          ? 'opacity-55'
+                          : ''
+                      }`}
+                    >
                       A: {s.akademik_points || 0}
                     </span>
                   </div>
@@ -830,19 +954,37 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({
                     {(s.tahfizh_points !== undefined || s.kesantrian_points !== undefined || s.akademik_points !== undefined) && (
                       <div className="flex items-center justify-center gap-1 text-[10px] font-bold text-slate-600 dark:text-slate-300 mt-1 whitespace-nowrap">
                         <span
-                          className="text-emerald-800 dark:text-emerald-300 bg-emerald-100/90 dark:bg-emerald-950/60 px-1.5 py-0.5 rounded font-extrabold border border-emerald-300 dark:border-emerald-700/70 whitespace-nowrap"
+                          className={`text-emerald-800 dark:text-emerald-300 bg-emerald-100/90 dark:bg-emerald-950/60 px-1.5 py-0.5 rounded font-extrabold border border-emerald-300 dark:border-emerald-700/70 whitespace-nowrap transition-all ${
+                            activeDivHighlight === 'tahfizh'
+                              ? 'ring-2 ring-emerald-500/80 dark:ring-emerald-400/80 scale-105'
+                              : activeDivHighlight
+                              ? 'opacity-55'
+                              : ''
+                          }`}
                           title={`Poin Bersih Tahfizh: ${s.tahfizh_points || 0}`}
                         >
                           T: {s.tahfizh_points || 0}
                         </span>
                         <span
-                          className="text-blue-800 dark:text-blue-300 bg-blue-100/90 dark:bg-blue-950/60 px-1.5 py-0.5 rounded font-extrabold border border-blue-300 dark:border-blue-700/70 whitespace-nowrap"
+                          className={`text-blue-800 dark:text-blue-300 bg-blue-100/90 dark:bg-blue-950/60 px-1.5 py-0.5 rounded font-extrabold border border-blue-300 dark:border-blue-700/70 whitespace-nowrap transition-all ${
+                            activeDivHighlight === 'kesantrian'
+                              ? 'ring-2 ring-blue-500/80 dark:ring-blue-400/80 scale-105'
+                              : activeDivHighlight
+                              ? 'opacity-55'
+                              : ''
+                          }`}
                           title={`Poin Bersih Kesantrian: ${s.kesantrian_points || 0}`}
                         >
                           K: {s.kesantrian_points || 0}
                         </span>
                         <span
-                          className="text-purple-800 dark:text-purple-300 bg-purple-100/90 dark:bg-purple-950/60 px-1.5 py-0.5 rounded font-extrabold border border-purple-300 dark:border-purple-700/70 whitespace-nowrap"
+                          className={`text-purple-800 dark:text-purple-300 bg-purple-100/90 dark:bg-purple-950/60 px-1.5 py-0.5 rounded font-extrabold border border-purple-300 dark:border-purple-700/70 whitespace-nowrap transition-all ${
+                            activeDivHighlight === 'akademik'
+                              ? 'ring-2 ring-purple-500/80 dark:ring-purple-400/80 scale-105'
+                              : activeDivHighlight
+                              ? 'opacity-55'
+                              : ''
+                          }`}
                           title={`Poin Bersih Akademik: ${s.akademik_points || 0}`}
                         >
                           A: {s.akademik_points || 0}

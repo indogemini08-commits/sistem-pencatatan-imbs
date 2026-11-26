@@ -579,6 +579,10 @@ export function buildStudentsListReportPDF(
   filterInfo?: {
     classFilter?: string;
     halaqahFilter?: string;
+    divisionFilter?: 'all' | 'tahfizh' | 'kesantrian' | 'akademik';
+    divisionLabel?: string;
+    sortBy?: string;
+    sortDir?: 'asc' | 'desc';
     search?: string;
   }
 ): PDFGenerationResult {
@@ -603,7 +607,11 @@ export function buildStudentsListReportPDF(
     month: 'long',
     year: 'numeric',
   });
-  doc.text(`Tahun Ajaran: ${settings.current_academic_year || '2025/2026'}  •  Dicetak pada: ${printDate}`, pageWidth / 2, currentY, { align: 'center' });
+  const divFilterText =
+    filterInfo?.divisionFilter && filterInfo.divisionFilter !== 'all' && filterInfo.divisionLabel
+      ? `  •  Filter: ${filterInfo.divisionLabel}`
+      : '';
+  doc.text(`Tahun Ajaran: ${settings.current_academic_year || '2025/2026'}  •  Dicetak pada: ${printDate}${divFilterText}`, pageWidth / 2, currentY, { align: 'center' });
 
   // 3. Stat Analytics Cards (4 Modern Glassmorphic Cards)
   currentY += 5;
@@ -696,8 +704,21 @@ export function buildStudentsListReportPDF(
   currentY += cardHeight + 5;
 
   // 4. Tabel Santri (Akumulasi Poin Per Divisi & Total Poin)
+  const activeDivKey =
+    filterInfo?.divisionFilter && filterInfo.divisionFilter !== 'all'
+      ? filterInfo.divisionFilter
+      : filterInfo?.sortBy === 'tahfizh' || filterInfo?.sortBy === 'kesantrian' || filterInfo?.sortBy === 'akademik'
+      ? filterInfo.sortBy
+      : null;
+  const getRelevantPoints = (s: Student) => {
+    if (activeDivKey === 'tahfizh') return Number(s.tahfizh_points) || 0;
+    if (activeDivKey === 'kesantrian') return Number(s.kesantrian_points) || 0;
+    if (activeDivKey === 'akademik') return Number(s.akademik_points) || 0;
+    return Number(s.total_points) || 0;
+  };
   const sortedStudents = [...students].sort(
     (a, b) =>
+      getRelevantPoints(b) - getRelevantPoints(a) ||
       (Number(b.total_points) || 0) - (Number(a.total_points) || 0) ||
       compareClasses(a.class, b.class) ||
       (a.name || '').localeCompare(b.name || '')

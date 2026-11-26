@@ -73,6 +73,9 @@ export interface Student {
   tahfizh_deductions?: number;
   kesantrian_deductions?: number;
   akademik_deductions?: number;
+  tahfizh_positive_count?: number;
+  kesantrian_positive_count?: number;
+  akademik_positive_count?: number;
   total_deductions?: number;
   positive_count?: number;
   violation_count?: number;

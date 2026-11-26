@@ -59,6 +59,9 @@ router.get('/', (req: Request, res: Response) => {
              COALESCE(SUM(CASE WHEN division = 'tahfizh' THEN points_deducted ELSE 0 END), 0) as tahfizh_deducted,
              COALESCE(SUM(CASE WHEN division = 'kesantrian' THEN points_deducted ELSE 0 END), 0) as kesantrian_deducted,
              COALESCE(SUM(CASE WHEN division = 'akademik' THEN points_deducted ELSE 0 END), 0) as akademik_deducted,
+             COALESCE(SUM(CASE WHEN division = 'tahfizh' THEN 1 ELSE 0 END), 0) as tahfizh_positive_count,
+             COALESCE(SUM(CASE WHEN division = 'kesantrian' THEN 1 ELSE 0 END), 0) as kesantrian_positive_count,
+             COALESCE(SUM(CASE WHEN division = 'akademik' THEN 1 ELSE 0 END), 0) as akademik_positive_count,
              COUNT(*) as positive_count
       FROM positive_records
       WHERE status = 'active'
@@ -101,6 +104,9 @@ router.get('/', (req: Request, res: Response) => {
         tahfizh_deductions: deductedTahfizh,
         kesantrian_deductions: deductedKesantrian,
         akademik_deductions: deductedAkademik,
+        tahfizh_positive_count: Number(dInfo.tahfizh_positive_count || 0),
+        kesantrian_positive_count: Number(dInfo.kesantrian_positive_count || 0),
+        akademik_positive_count: Number(dInfo.akademik_positive_count || 0),
         total_deductions: totalDeductions,
         positive_count: positiveCount,
         status_info: st,
