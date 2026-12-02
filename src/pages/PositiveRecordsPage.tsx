@@ -25,6 +25,7 @@ import { api } from '../services/api';
 import { storageSync } from '../services/storageSync';
 import { exportToExcel } from '../utils/excelHelper';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { getLocalDateString } from '../utils/dateHelper';
 
 interface PositiveRecordsPageProps {
   currentUser: UserType | null;
@@ -246,7 +247,7 @@ export const PositiveRecordsPage: React.FC<PositiveRecordsPageProps> = ({
       'Dicatat Oleh': r.created_by,
     }));
 
-    exportToExcel(rows, `Rekap_Kebaikan_Santri_${filterDivision}_${new Date().toISOString().split('T')[0]}`);
+    exportToExcel(rows, `Rekap_Kebaikan_Santri_${filterDivision}_${getLocalDateString()}`);
   };
 
   const resetFilters = () => {

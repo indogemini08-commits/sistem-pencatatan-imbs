@@ -1,5 +1,12 @@
 import { Router, Request, Response } from 'express';
 import { query, get, run, logAudit, persistDb, addTombstone } from '../db/database';
+import {
+  getWibDateParts,
+  getWibDateString,
+  getWibTimeString,
+  addDaysToDateString,
+  getLastNMonthsWib,
+} from '../utils/dateHelper';
 
 const router = Router();
 
@@ -263,10 +270,10 @@ router.post('/', async (req: Request, res: Response) => {
       }
     }
 
-    // Date and time defaults
+    // Date and time defaults (WIB / Asia/Jakarta)
     const today = new Date();
-    const finalDate = date || today.toISOString().split('T')[0];
-    const finalTime = time || today.toTimeString().substring(0, 5);
+    const finalDate = date || getWibDateString(today);
+    const finalTime = time || getWibTimeString(today);
 
     const recordId = 'rec_' + Math.random().toString(36).substring(2, 9) + Date.now().toString(36);
 
@@ -461,7 +468,7 @@ router.post('/bulk-delete', async (req: Request, res: Response) => {
 router.get('/stats', (req: Request, res: Response) => {
   try {
     const { division } = req.query;
-    const today = new Date().toISOString().split('T')[0];
+    const today = getWibDateString();
     const currentMonth = today.substring(0, 7);
 
     const hasDivisionFilter = division && division !== 'all';
@@ -595,21 +602,18 @@ router.get('/stats', (req: Request, res: Response) => {
       ORDER BY total_points DESC
     `);
 
-    // 1. Weekly Trend (7 days: Monday to Sunday of current week)
+    // 1. Weekly Trend (7 days: Monday to Sunday of current week in WIB)
     const now = new Date();
-    const todayStr = now.toISOString().split('T')[0];
-    const dayOfWeek = now.getDay();
+    const wibToday = getWibDateParts(now);
+    const todayStr = wibToday.dateStr;
+    const dayOfWeek = wibToday.dayOfWeek;
     const distToMon = (dayOfWeek + 6) % 7;
-    const monday = new Date(now);
-    monday.setDate(now.getDate() - distToMon);
 
     const dayNames = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Ahad'];
     const shortDays = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Ahd'];
 
-    const weekStartDate = new Date(monday).toISOString().split('T')[0];
-    const sunday = new Date(monday);
-    sunday.setDate(monday.getDate() + 6);
-    const weekEndDate = sunday.toISOString().split('T')[0];
+    const weekStartDate = addDaysToDateString(todayStr, -distToMon);
+    const weekEndDate = addDaysToDateString(weekStartDate, 6);
 
     const weekViolations = query<any>(`
       SELECT vr.date, vr.division,
@@ -633,9 +637,7 @@ router.get('/stats', (req: Request, res: Response) => {
 
     const weeklyTrend: Array<any> = [];
     for (let i = 0; i < 7; i++) {
-      const d = new Date(monday);
-      d.setDate(monday.getDate() + i);
-      const dStr = d.toISOString().split('T')[0];
+      const dStr = addDaysToDateString(weekStartDate, i);
 
       const vDay = weekViolations.filter((v: any) => v.date === dStr);
       const pDay = weekPositives.filter((p: any) => p.date === dStr);
@@ -684,9 +686,9 @@ router.get('/stats', (req: Request, res: Response) => {
       GROUP BY pr.date, pr.division
     `, [`${monthYearStr}%`]);
 
-    const year = now.getFullYear();
-    const month = now.getMonth();
-    const totalDaysInMonth = new Date(year, month + 1, 0).getDate();
+    const year = wibToday.year;
+    const month = wibToday.month - 1;
+    const totalDaysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
 
     const weekRanges = [
       { label: 'Pekan 1', start: 1, end: 7, rangeText: '1 - 7' },
@@ -735,8 +737,8 @@ router.get('/stats', (req: Request, res: Response) => {
       const kesantrianV = vDay.find((v: any) => v.division === 'kesantrian');
       const akademikV = vDay.find((v: any) => v.division === 'akademik');
 
-      const dateObj = new Date(year, month, day);
-      const dayIdx = (dateObj.getDay() + 6) % 7;
+      const dateObj = new Date(Date.UTC(year, month, day));
+      const dayIdx = (dateObj.getUTCDay() + 6) % 7;
 
       monthDaysTrend.push({
         date: dStr,
@@ -780,11 +782,7 @@ router.get('/stats', (req: Request, res: Response) => {
       GROUP BY month
     `);
 
-    const last6Months: string[] = [];
-    for (let m = 5; m >= 0; m--) {
-      const d = new Date(year, month - m, 1);
-      last6Months.push(d.toISOString().substring(0, 7));
-    }
+    const last6Months: string[] = getLastNMonthsWib(6, now);
 
     const monthlyTrend = last6Months.map((mStr) => {
       const vMonth = rawMonthly.filter((r: any) => r.month === mStr);

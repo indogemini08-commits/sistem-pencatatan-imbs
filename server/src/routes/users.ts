@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { query, get, run, logAudit, persistDb, addTombstone } from '../db/database';
+import { ensureTeacherLinkedForUser } from '../utils/teacherSync';
 
 const router = Router();
 
@@ -41,14 +42,9 @@ router.post('/', async (req: Request, res: Response) => {
       [userId, name.trim(), cleanEmail, password, role, status]
     );
 
-    // If role is teacher (muhafizh), also create or link teacher record. Role 'guru' (Guru Pengajar) does NOT hold halaqah.
+    // If role is teacher (muhafizh), link existing unlinked teacher or create without duplicating. Role 'guru' does NOT hold halaqah.
     if (role === 'teacher') {
-      const teacherId = 'tch_' + Math.random().toString(36).substring(2, 9) + Date.now().toString(36);
-      run(
-        `INSERT INTO teachers (id, user_id, name, phone, status)
-         VALUES (?, ?, ?, ?, 'active')`,
-        [teacherId, userId, name.trim(), phone || '']
-      );
+      ensureTeacherLinkedForUser(userId, name, phone);
     }
 
     // Persist immediately to disk and cloud
@@ -119,13 +115,7 @@ router.put('/:id', async (req: Request, res: Response) => {
         run('DELETE FROM teachers WHERE id = ?', [existingTeacher.id]);
       }
     } else if (updatedRole === 'teacher') {
-      const existingTeacher = get<any>('SELECT id FROM teachers WHERE user_id = ?', [id]);
-      if (existingTeacher) {
-        run('UPDATE teachers SET name = ?, phone = ? WHERE id = ?', [updatedName, phone || '', existingTeacher.id]);
-      } else {
-        const teacherId = 'tch_' + Math.random().toString(36).substring(2, 9);
-        run('INSERT INTO teachers (id, user_id, name, phone, status) VALUES (?, ?, ?, ?, "active")', [teacherId, id, updatedName, phone || '']);
-      }
+      ensureTeacherLinkedForUser(id, updatedName, phone);
     }
 
     // Persist immediately to disk and cloud

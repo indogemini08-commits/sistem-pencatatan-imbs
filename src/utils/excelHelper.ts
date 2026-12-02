@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { getLocalDateString } from './dateHelper';
 
 export interface StudentExcelRow {
   student_number: string;
@@ -114,5 +115,5 @@ export function exportToExcel(data: any[], fileName: string, sheetName = 'Data')
   const ws = XLSX.utils.json_to_sheet(data);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, sheetName);
-  XLSX.writeFile(wb, `${fileName}_${new Date().toISOString().split('T')[0]}.xlsx`);
+  XLSX.writeFile(wb, `${fileName}_${getLocalDateString()}.xlsx`);
 }

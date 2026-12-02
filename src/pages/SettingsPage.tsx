@@ -30,6 +30,7 @@ import {
 import { SchoolSettings, PointThreshold, User } from '../types';
 import { api } from '../services/api';
 import { StatusBadge } from '../components/Badge';
+import { getLocalDateString } from '../utils/dateHelper';
 
 interface SettingsPageProps {
   currentUser: User | null;
@@ -136,7 +137,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `backup_halaqah_${new Date().toISOString().split('T')[0]}.json`;
+      a.download = `backup_halaqah_${getLocalDateString()}.json`;
       a.click();
       URL.revokeObjectURL(url);
       setSuccessMsg('Cadangan data berhasil diunduh.');

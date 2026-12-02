@@ -27,6 +27,8 @@ import { api } from '../services/api';
 import { storageSync } from '../services/storageSync';
 import { exportToExcel } from '../utils/excelHelper';
 import { buildViolationReportPDF } from '../utils/pdfGenerator';
+import { getLocalDateString } from '../utils/dateHelper';
+import { getAccessibleHalaqahsForUser, normalizePersonName } from '../utils/halaqahHelper';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { PDFPreviewModal } from '../components/PDFPreviewModal';
 
@@ -120,14 +122,14 @@ export const RecordsHistoryPage: React.FC<RecordsHistoryPageProps> = ({
       // If teacher (muhafizh) role, filter Tahfizh records to their halaqah
       let filteredByRole = recList;
       if (currentUser?.role === 'teacher') {
-        const myHalaqahIds = new Set(
-          hList.filter((h) => h.teacher_id === currentUser.teacherId).map((h) => h.id)
-        );
+        const myHalaqahs = getAccessibleHalaqahsForUser(hList, currentUser, tList);
+        const myHalaqahIds = new Set(myHalaqahs.map((h) => h.id));
+        const normUser = normalizePersonName(currentUser.name);
         filteredByRole = recList.filter(
           (r) =>
             r.division === 'kesantrian' || // Allow seeing kesantrian records if needed
             (r.halaqah_id && myHalaqahIds.has(r.halaqah_id)) ||
-            r.teacher_name_snapshot?.includes(currentUser.name)
+            (normUser && r.teacher_name_snapshot && normalizePersonName(r.teacher_name_snapshot) === normUser)
         );
       }
 
@@ -324,7 +326,7 @@ export const RecordsHistoryPage: React.FC<RecordsHistoryPageProps> = ({
     }));
 
     const prefix = filterDivision === 'akademik' ? 'Akademik' : filterDivision === 'kesantrian' ? 'Kesantrian' : filterDivision === 'tahfizh' ? 'Tahfizh' : 'Semua';
-    exportToExcel(dataToExport, `Rekap_Pelanggaran_${prefix}_${new Date().toISOString().split('T')[0]}`);
+    exportToExcel(dataToExport, `Rekap_Pelanggaran_${prefix}_${getLocalDateString()}`);
   };
 
   // Export to PDF with Kop Surat — Opens Preview First

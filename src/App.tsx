@@ -42,24 +42,78 @@ export function App() {
   const [isQuickRewardOpen, setIsQuickRewardOpen] = useState<boolean>(false);
   const [appLoading, setAppLoading] = useState<boolean>(true);
 
+  const handleUserUpdated = (updatedUser: User) => {
+    setCurrentUser(updatedUser);
+    const hasLocal = localStorage.getItem('halaqah_user') !== null;
+    const hasSession = sessionStorage.getItem('halaqah_user') !== null;
+    if (hasLocal || !hasSession) {
+      localStorage.setItem('halaqah_user', JSON.stringify(updatedUser));
+    }
+    if (hasSession) {
+      sessionStorage.setItem('halaqah_user', JSON.stringify(updatedUser));
+    }
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem('halaqah_user');
+    sessionStorage.removeItem('halaqah_user');
+    setCurrentUser(null);
+    setCurrentTab('dashboard');
+    setSelectedStudentId(null);
+  };
+
+  const refreshActiveUserSession = async (userId: string) => {
+    try {
+      const res = await api.auth.refreshSession(userId);
+      if (res?.user) {
+        handleUserUpdated(res.user);
+      }
+    } catch (err: any) {
+      if (err?.status === 404 || err?.status === 403) {
+        handleLogout();
+      }
+    }
+  };
+
   // Load user session, settings, and trigger multi-device server synchronization on mount
   useEffect(() => {
+    let parsedUserId: string | null = null;
     const savedUser =
       localStorage.getItem('halaqah_user') || sessionStorage.getItem('halaqah_user');
 
     if (savedUser) {
       try {
-        setCurrentUser(JSON.parse(savedUser));
+        const parsed = JSON.parse(savedUser);
+        setCurrentUser(parsed);
+        parsedUserId = parsed?.id || null;
       } catch (err) {
         localStorage.removeItem('halaqah_user');
+        sessionStorage.removeItem('halaqah_user');
       }
     }
 
     // Synchronize with server once on mount to ensure multi-device consistency
     storageSync.syncWithServer().finally(() => {
       loadSettings();
+      if (parsedUserId) {
+        refreshActiveUserSession(parsedUserId);
+      }
     });
   }, []);
+
+  // Re-sync currentUser session (teacherId, assignedHalaqahs, role, status) when master data changes
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    const handleDataChanged = (e: Event) => {
+      const detail = (e as CustomEvent<{ resource?: string }>).detail;
+      const resource = detail?.resource;
+      if (!resource || ['teachers', 'halaqah', 'users', 'all'].includes(resource)) {
+        refreshActiveUserSession(currentUser.id);
+      }
+    };
+    window.addEventListener('app:data-changed', handleDataChanged);
+    return () => window.removeEventListener('app:data-changed', handleDataChanged);
+  }, [currentUser?.id]);
 
   const loadSettings = async () => {
     try {
@@ -78,22 +132,6 @@ export function App() {
   const handleLoginSuccess = (user: User) => {
     setCurrentUser(user);
     setCurrentTab('dashboard');
-  };
-
-  const handleUserUpdated = (updatedUser: User) => {
-    setCurrentUser(updatedUser);
-    localStorage.setItem('halaqah_user', JSON.stringify(updatedUser));
-    if (sessionStorage.getItem('halaqah_user')) {
-      sessionStorage.setItem('halaqah_user', JSON.stringify(updatedUser));
-    }
-  };
-
-  const handleLogout = () => {
-    localStorage.removeItem('halaqah_user');
-    sessionStorage.removeItem('halaqah_user');
-    setCurrentUser(null);
-    setCurrentTab('dashboard');
-    setSelectedStudentId(null);
   };
 
   const handleSelectStudent = (studentId: string) => {

@@ -15,6 +15,7 @@ import {
   ViolationDivision,
 } from '../types';
 import { storageSync } from './storageSync';
+import { getLocalDateString } from '../utils/dateHelper';
 
 const API_BASE = (import.meta as any).env?.VITE_API_URL || '/api';
 
@@ -36,14 +37,18 @@ async function fetchJson<T>(url: string, options: RequestInit = {}): Promise<T> 
       data = JSON.parse(text);
     } catch {
       if (!res.ok) {
-        throw new Error(`Server error (${res.status}): Terjadi kendala saat menghubungi API backend.`);
+        const err = new Error(`Server error (${res.status}): Terjadi kendala saat menghubungi API backend.`) as any;
+        err.status = res.status;
+        throw err;
       }
       throw new Error('Respon dari server tidak dalam format JSON yang valid.');
     }
   }
 
   if (!res.ok) {
-    throw new Error(data?.error || data?.message || `Terjadi kesalahan pada sistem (${res.status}).`);
+    const err = new Error(data?.error || data?.message || `Terjadi kesalahan pada sistem (${res.status}).`) as any;
+    err.status = res.status;
+    throw err;
   }
 
   return (data ?? {}) as T;
@@ -113,7 +118,12 @@ export const api = {
         });
         return res;
       } catch (err: any) {
-        // Fallback for default admin
+        // Jangan pernah bypass autentikasi ketika server merespon HTTP error eksplisit (misal 401/403/500)
+        if (err && typeof err.status === 'number') {
+          throw err;
+        }
+
+        // Fallback darurat hanya ketika offline/network unreachable
         if (cleanEmail === 'imbs@aldri' && credentials.password === 'admin112') {
           const adminUser: User = {
             id: 'usr_admin_imbs',
@@ -125,18 +135,11 @@ export const api = {
           return { message: 'Login berhasil (Admin)', user: adminUser };
         }
 
-        const allUsers = await api.users.list();
-        const matched = allUsers.find(
-          (u) =>
-            (u.email.toLowerCase() === cleanEmail || u.name.toLowerCase() === cleanEmail) &&
-            u.status === 'active'
-        );
-        if (matched) {
-          return { message: 'Login berhasil', user: matched };
-        }
         throw err;
       }
     },
+    refreshSession: (userId: string) =>
+      fetchJson<{ user: User }>(`${API_BASE}/auth/session/${encodeURIComponent(userId)}`),
     changePassword: (data: { userId: string; oldPassword?: string; newPassword: string; actorName?: string }) =>
       fetchJson<{ message: string }>(`${API_BASE}/auth/change-password`, {
         method: 'POST',
@@ -510,7 +513,7 @@ export const api = {
         const kesantrianPos = activePosRecords.filter((pr) => pr.division === 'kesantrian');
         const akademikPos = activePosRecords.filter((pr) => pr.division === 'akademik');
 
-        const today = new Date().toISOString().split('T')[0];
+        const today = getLocalDateString();
         const currentMonth = today.substring(0, 7);
 
         return {

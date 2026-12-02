@@ -36,6 +36,7 @@ import { api } from '../services/api';
 import { storageSync } from '../services/storageSync';
 import { StatusBadge } from '../components/Badge';
 import { sortClasses } from '../utils/classHelper';
+import { getAccessibleHalaqahsForUser } from '../utils/halaqahHelper';
 
 interface DisciplineTrendChartProps {
   stats: DashboardStats | null;
@@ -1051,6 +1052,35 @@ export const Dashboard: React.FC<DashboardProps> = ({
     setCalendarDate(new Date(calendarDate.getFullYear(), calendarDate.getMonth() + 1, 1));
   };
 
+  const syncTeacherOrGuruData = async () => {
+    if (isMuhafizh) {
+      const [allHalaqahs, allTeachers] = await Promise.all([
+        api.halaqah.list(),
+        api.teachers.list(),
+      ]);
+      const myHalaqahs = getAccessibleHalaqahsForUser(allHalaqahs, currentUser, allTeachers);
+      setTeacherHalaqahs(myHalaqahs);
+
+      if (myHalaqahs.length > 0) {
+        const studentBatches = await Promise.all(
+          myHalaqahs.map((h) => api.halaqah.getStudents(h.id))
+        );
+        const uniqueStudentsMap = new Map<string, Student>();
+        studentBatches.flat().forEach((st) => {
+          if (st.status !== 'inactive') {
+            uniqueStudentsMap.set(st.id, st);
+          }
+        });
+        setTeacherStudents(Array.from(uniqueStudentsMap.values()));
+      } else {
+        setTeacherStudents([]);
+      }
+    } else if (isGuru) {
+      const sList = await api.students.list();
+      setAllStudents(sList.filter((st) => st.status === 'active'));
+    }
+  };
+
   useEffect(() => {
     loadDashboardData();
 
@@ -1060,25 +1090,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         setStats(s);
       }).catch(console.error);
 
-      if (isMuhafizh) {
-        api.halaqah.list().then(async (allHalaqahs) => {
-          const myHalaqahs = allHalaqahs.filter(
-            (h) => (currentUser?.teacherId && h.teacher_id === currentUser.teacherId) ||
-                   (currentUser?.name && h.teacher_name?.toLowerCase().includes(currentUser.name.toLowerCase()))
-          );
-          setTeacherHalaqahs(myHalaqahs);
-          if (myHalaqahs.length > 0) {
-            const sList = await api.halaqah.getStudents(myHalaqahs[0].id);
-            setTeacherStudents(sList);
-          } else {
-            setTeacherStudents([]);
-          }
-        }).catch(console.error);
-      } else if (isGuru) {
-        api.students.list().then((sList) => {
-          setAllStudents(sList.filter((st) => st.status === 'active'));
-        }).catch(console.error);
-      }
+      syncTeacherOrGuruData().catch(console.error);
     };
 
     window.addEventListener('app:data-changed', handleDataChanged);
@@ -1104,26 +1116,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     try {
       const s = await api.records.stats(dashboardDivision);
       setStats(s);
-
-      if (isMuhafizh) {
-        const allHalaqahs = await api.halaqah.list();
-        const myHalaqahs = allHalaqahs.filter(
-          (h) => (currentUser?.teacherId && h.teacher_id === currentUser.teacherId) ||
-                 (currentUser?.name && h.teacher_name?.toLowerCase().includes(currentUser.name.toLowerCase()))
-        );
-        setTeacherHalaqahs(myHalaqahs);
-
-        // Fetch students in my halaqah (strictly without fallback)
-        if (myHalaqahs.length > 0) {
-          const sList = await api.halaqah.getStudents(myHalaqahs[0].id);
-          setTeacherStudents(sList);
-        } else {
-          setTeacherStudents([]);
-        }
-      } else if (isGuru) {
-        const sList = await api.students.list();
-        setAllStudents(sList.filter((st) => st.status === 'active'));
-      }
+      await syncTeacherOrGuruData();
     } catch (err) {
       console.error('Error loading dashboard:', err);
     } finally {

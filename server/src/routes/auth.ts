@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
-import { query, get, run, logAudit, persistDb } from '../db/database';
+import { get, logAudit, persistDb } from '../db/database';
+import { buildUserSessionPayload } from '../utils/teacherSync';
 
 const router = Router();
 
@@ -16,20 +17,6 @@ router.post('/login', (req: Request, res: Response) => {
       return res.status(401).json({ error: 'Email / Username atau kata sandi tidak sesuai' });
     }
 
-    // If teacher (muhafizh), fetch teacher info & assigned halaqahs (Guru does not hold halaqahs)
-    let teacherInfo = null;
-    let assignedHalaqahs: any[] = [];
-    if (user.role === 'teacher') {
-      teacherInfo = get<any>('SELECT * FROM teachers WHERE user_id = ?', [user.id]);
-      if (!teacherInfo) {
-        // Find teacher by name or email match
-        teacherInfo = get<any>('SELECT * FROM teachers WHERE name LIKE ?', [`%${user.name}%`]);
-      }
-      if (teacherInfo) {
-        assignedHalaqahs = query<any>('SELECT * FROM halaqah WHERE teacher_id = ? AND status = "active"', [teacherInfo.id]);
-      }
-    }
-
     logAudit({
       userId: user.id,
       userName: user.name,
@@ -40,14 +27,7 @@ router.post('/login', (req: Request, res: Response) => {
     });
 
     const sessionData = {
-      id: user.id,
-      name: user.name,
-      email: user.email,
-      role: user.role,
-      teacherId: teacherInfo?.id || null,
-      assignedHalaqahs: assignedHalaqahs,
-      mustChangePassword: !!user.must_change_password,
-      must_change_password: user.must_change_password || 0,
+      ...buildUserSessionPayload(user),
       token: 'sess_' + Buffer.from(`${user.id}:${Date.now()}`).toString('base64'),
     };
 
@@ -58,6 +38,27 @@ router.post('/login', (req: Request, res: Response) => {
   } catch (err: any) {
     console.error('Login error:', err);
     return res.status(500).json({ error: 'Terjadi kesalahan sistem saat login' });
+  }
+});
+
+// Refresh current user session (teacherId, assignedHalaqahs, role, status) from authoritative DB
+router.get('/session/:userId', (req: Request, res: Response) => {
+  try {
+    const userId = req.params.userId as string;
+    if (!userId) {
+      return res.status(400).json({ error: 'User ID wajib diisi' });
+    }
+
+    const user = get<any>('SELECT * FROM users WHERE id = ? AND status = "active"', [userId]);
+    if (!user) {
+      return res.status(404).json({ error: 'Sesi pengguna tidak ditemukan atau tidak aktif' });
+    }
+
+    return res.json({
+      user: buildUserSessionPayload(user),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: 'Gagal memuat pembaruan sesi pengguna' });
   }
 });
 

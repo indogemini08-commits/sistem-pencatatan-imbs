@@ -3,6 +3,7 @@ import cors from 'cors';
 import { getDb, importDatabaseState, persistDb } from './db/database';
 import { seedDatabase, seedTeachersIfEmpty, seedHalaqahIfEmpty, seedStudentsIfEmpty } from './db/seed';
 import { loadCloudSnapshot, checkAndSyncCloudSnapshot } from './db/cloudStorage';
+import { reconcileTeachersAndUsers } from './utils/teacherSync';
 
 import authRoutes from './routes/auth';
 import usersRoutes from './routes/users';
@@ -75,15 +76,18 @@ export async function ensureDbInitialized(): Promise<void> {
           seedTeachersIfEmpty();
           seedHalaqahIfEmpty();
           seedStudentsIfEmpty();
+          reconcileTeachersAndUsers();
           await persistDb();
         } else {
           console.log('Cloud snapshot belum ada atau kosong, melakukan seeding awal...');
           seedDatabase();
+          reconcileTeachersAndUsers();
           await persistDb();
         }
       } catch (e: any) {
         console.warn('Gagal memeriksa cloud snapshot, menggunakan seeder lokal:', e?.message || e);
         seedDatabase();
+        reconcileTeachersAndUsers();
         await persistDb();
       }
 

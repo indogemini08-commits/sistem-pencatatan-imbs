@@ -52,8 +52,10 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess, settings, onOpenPa
       const res = await api.auth.login({ email, password });
       if (rememberMe) {
         localStorage.setItem('halaqah_user', JSON.stringify(res.user));
+        sessionStorage.removeItem('halaqah_user');
       } else {
         sessionStorage.setItem('halaqah_user', JSON.stringify(res.user));
+        localStorage.removeItem('halaqah_user');
       }
       onLoginSuccess(res.user);
     } catch (err: any) {

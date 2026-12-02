@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { User, ViolationDivision } from '../types';
 import { api } from '../services/api';
+import { getLocalDateString } from '../utils/dateHelper';
 
 export interface AppNotification {
   id: string;
@@ -41,7 +42,7 @@ interface NotificationDropdownProps {
 function formatRelativeTime(dateStr?: string, timeStr?: string): string {
   if (!dateStr) return 'Baru saja';
   const now = new Date();
-  const todayStr = now.toISOString().split('T')[0];
+  const todayStr = getLocalDateString(now);
 
   if (dateStr === todayStr) {
     return timeStr ? `Hari ini, ${timeStr.substring(0, 5)}` : 'Hari ini';
@@ -49,7 +50,7 @@ function formatRelativeTime(dateStr?: string, timeStr?: string): string {
 
   const yesterday = new Date(now);
   yesterday.setDate(yesterday.getDate() - 1);
-  const yesterdayStr = yesterday.toISOString().split('T')[0];
+  const yesterdayStr = getLocalDateString(yesterday);
   if (dateStr === yesterdayStr) {
     return timeStr ? `Kemarin, ${timeStr.substring(0, 5)}` : 'Kemarin';
   }
@@ -117,7 +118,7 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({
           type: 'attention',
           title: `Atensi Disiplin: ${s.name}`,
           message: `Akumulasi poin mencapai ${s.total_points} Poin (${s.halaqah_name || 'Kelas ' + s.class}). Perlu evaluasi pendampingan.`,
-          dateStr: new Date().toISOString().split('T')[0],
+          dateStr: getLocalDateString(),
           timeFormatted: 'Perlu Perhatian',
           points: s.total_points,
           studentId: s.id,

@@ -20,6 +20,8 @@ import {
 } from 'lucide-react';
 import { User, Halaqah, Student, MasterViolation, ViolationDivision } from '../types';
 import { api } from '../services/api';
+import { getLocalDateString, getLocalTimeString } from '../utils/dateHelper';
+import { getAccessibleHalaqahsForUser } from '../utils/halaqahHelper';
 
 interface QuickViolationModalProps {
   isOpen: boolean;
@@ -119,10 +121,16 @@ export const QuickViolationModal: React.FC<QuickViolationModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       const now = new Date();
-      setDate(now.toISOString().split('T')[0]);
-      setTime(now.toTimeString().substring(0, 5));
+      setDate(getLocalDateString(now));
+      setTime(getLocalTimeString(now));
       setSuccessData(null);
       setErrorMsg('');
+      setSelectedHalaqahId('');
+      setHalaqahStudents([]);
+      setSelectedStudentId('');
+      setSelectedViolationId('');
+      setCustomViolationName('');
+      setCustomPoints(5);
       const defaultDiv =
         initialDivision !== 'tahfizh'
           ? initialDivision
@@ -143,28 +151,25 @@ export const QuickViolationModal: React.FC<QuickViolationModalProps> = ({
 
   const loadInitialData = async () => {
     try {
-      // 1. Fetch halaqahs & all students in parallel
-      const [allHalaqahs, studentList, vList] = await Promise.all([
+      // 1. Fetch halaqahs, teachers & all students in parallel
+      const [allHalaqahs, allTeachers, studentList, vList] = await Promise.all([
         api.halaqah.list(),
+        api.teachers.list(),
         api.students.list(),
         api.violations.list(),
       ]);
 
-      let accessibleHalaqahs = allHalaqahs;
-      if (currentUser?.role === 'teacher') {
-        const teacherId = currentUser.teacherId;
-        if (teacherId) {
-          accessibleHalaqahs = allHalaqahs.filter((h) => h.teacher_id === teacherId);
-        } else if (currentUser.assignedHalaqahs && currentUser.assignedHalaqahs.length > 0) {
-          accessibleHalaqahs = currentUser.assignedHalaqahs;
-        }
-      }
+      const accessibleHalaqahs = getAccessibleHalaqahsForUser(allHalaqahs, currentUser, allTeachers);
 
       setHalaqahs(accessibleHalaqahs);
       setAllStudents(studentList.filter((s) => s.status === 'active'));
 
       if (accessibleHalaqahs.length > 0) {
         setSelectedHalaqahId(accessibleHalaqahs[0].id);
+      } else {
+        setSelectedHalaqahId('');
+        setHalaqahStudents([]);
+        setSelectedStudentId('');
       }
 
       // 2. Set master violations
@@ -519,30 +524,30 @@ export const QuickViolationModal: React.FC<QuickViolationModalProps> = ({
               )}
 
               {/* Tanggal & Waktu (2 Kolom) */}
-              <div className="grid grid-cols-2 gap-3">
-                <div>
+              <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-3">
+                <div className="min-w-0">
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1.5">
-                    <Calendar className="w-3.5 h-3.5 text-indigo-500" />
+                    <Calendar className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
                     Tanggal Kejadian
                   </label>
                   <input
                     type="date"
                     value={date}
                     onChange={(e) => setDate(e.target.value)}
-                    className="w-full text-sm px-3 py-2 rounded-xl border border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#161d31] text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+                    className="w-full min-w-0 text-xs sm:text-sm px-2.5 sm:px-3 py-2 rounded-xl border border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#161d31] text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
                     required
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1.5">
-                    <Clock className="w-3.5 h-3.5 text-indigo-500" />
+                    <Clock className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
                     Waktu
                   </label>
                   <input
                     type="time"
                     value={time}
                     onChange={(e) => setTime(e.target.value)}
-                    className="w-full text-sm px-3 py-2 rounded-xl border border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#161d31] text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+                    className="w-full min-w-0 text-xs sm:text-sm px-2.5 sm:px-3 py-2 rounded-xl border border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#161d31] text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
                     required
                   />
                 </div>
@@ -586,6 +591,11 @@ export const QuickViolationModal: React.FC<QuickViolationModalProps> = ({
                         </option>
                       ))}
                     </select>
+                    {halaqahs.length === 0 && (
+                      <p className="mt-1.5 text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/50 rounded-lg px-2.5 py-1.5">
+                        Belum ada halaqah aktif yang terhubung ke akun {currentUser?.name || 'ini'}. Hubungi Admin untuk menautkan akun di menu Data Halaqah.
+                      </p>
+                    )}
                   </div>
 
                   {/* Santri Dropdown (Filtered to selected halaqah) */}

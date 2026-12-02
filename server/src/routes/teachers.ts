@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { query, get, run, logAudit, persistDb, addTombstone } from '../db/database';
+import { normalizeTeacherName } from '../utils/teacherSync';
 
 const router = Router();
 
@@ -40,11 +41,44 @@ router.post('/', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Nama muhafizh wajib diisi' });
     }
 
+    const cleanName = name.trim();
+    const normName = normalizeTeacherName(cleanName);
+
+    // Cek apakah sudah ada data muhafizh dengan nama yang sama agar tidak terjadi duplikasi
+    const existingTeachers = query<any>('SELECT * FROM teachers');
+    const existingDuplicate = existingTeachers.find(
+      (t) => normName && normalizeTeacherName(t.name) === normName
+    );
+
+    if (existingDuplicate) {
+      const targetUserId = userId || existingDuplicate.user_id || null;
+      const targetPhone = phone !== undefined && phone !== '' ? phone : existingDuplicate.phone;
+      run(
+        `UPDATE teachers SET name = ?, phone = ?, user_id = ?, status = ? WHERE id = ?`,
+        [cleanName, targetPhone || '', targetUserId, status, existingDuplicate.id]
+      );
+      await persistDb();
+      return res.status(200).json({ message: 'Data Muhafizh sudah ada dan telah diperbarui', teacherId: existingDuplicate.id });
+    }
+
+    // Jika userId belum dikirim, coba tautkan otomatis ke akun user ber-role 'teacher' yang namanya cocok
+    let resolvedUserId = userId || null;
+    if (!resolvedUserId && normName) {
+      const teacherUsers = query<any>(`SELECT id, name FROM users WHERE role = 'teacher' AND status = 'active'`);
+      const matchedUser = teacherUsers.find((u) => normalizeTeacherName(u.name) === normName);
+      if (matchedUser) {
+        const alreadyLinked = get<any>('SELECT id FROM teachers WHERE user_id = ?', [matchedUser.id]);
+        if (!alreadyLinked) {
+          resolvedUserId = matchedUser.id;
+        }
+      }
+    }
+
     const teacherId = 'tch_' + Math.random().toString(36).substring(2, 9) + Date.now().toString(36);
     run(
       `INSERT INTO teachers (id, user_id, name, phone, status, created_at)
        VALUES (?, ?, ?, ?, ?, datetime('now', 'localtime'))`,
-      [teacherId, userId || null, name.trim(), phone || '', status]
+      [teacherId, resolvedUserId, cleanName, phone || '', status]
     );
 
     logAudit({
@@ -52,7 +86,7 @@ router.post('/', async (req: Request, res: Response) => {
       action: 'CREATE_TEACHER',
       tableName: 'teachers',
       recordId: teacherId,
-      newData: { name, phone, userId, status },
+      newData: { name: cleanName, phone, userId: resolvedUserId, status },
     });
 
     await persistDb();

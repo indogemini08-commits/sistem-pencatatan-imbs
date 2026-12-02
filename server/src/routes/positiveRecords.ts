@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { query, get, run, logAudit, persistDb, addTombstone } from '../db/database';
+import { getWibDateString, getWibTimeString } from '../utils/dateHelper';
 
 const router = Router();
 
@@ -126,8 +127,8 @@ router.post('/', async (req: Request, res: Response) => {
     const academicYear = settings?.current_academic_year || student.academic_year || '2025/2026';
 
     const now = new Date();
-    const recordDate = date || now.toISOString().split('T')[0];
-    const recordTime = time || now.toTimeString().substring(0, 5);
+    const recordDate = date || getWibDateString(now);
+    const recordTime = time || getWibTimeString(now);
 
     const halaqahName = division === 'kesantrian'
       ? (locationName || 'Asrama & Kesantrian')

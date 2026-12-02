@@ -2,6 +2,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { SchoolSettings, Student, ViolationRecord } from '../types';
 import { compareClasses } from './classHelper';
+import { getLocalDateString } from './dateHelper';
 
 /**
  * Gambar Emblem Vektor Resmi Pesantren IMBS (Fallback jika logo gambar tidak di-render oleh jsPDF)
@@ -541,7 +542,7 @@ export function buildViolationReportPDF(
   const finalY = (doc as any).lastAutoTable.finalY;
   drawOfficialSignatures(doc, settings, finalY, filterInfo?.division, filterInfo?.muhafizh);
 
-  const fileName = `Laporan_Pelanggaran_${new Date().toISOString().split('T')[0]}.pdf`;
+  const fileName = `Laporan_Pelanggaran_${getLocalDateString()}.pdf`;
   const blobUrl = doc.output('bloburl');
 
   return {
@@ -842,7 +843,7 @@ export function buildStudentsListReportPDF(
   const finalY = (doc as any).lastAutoTable.finalY;
   drawThreeDivisionsSignatures(doc, settings, finalY);
 
-  const fileName = `Laporan_Data_Santri_${new Date().toISOString().split('T')[0]}.pdf`;
+  const fileName = `Laporan_Data_Santri_${getLocalDateString()}.pdf`;
   const blobUrl = doc.output('bloburl');
 
   return {

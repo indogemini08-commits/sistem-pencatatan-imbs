@@ -17,6 +17,8 @@ import {
   HelpCircle,
 } from 'lucide-react';
 import { api } from '../services/api';
+import { getLocalDateString, getLocalTimeString } from '../utils/dateHelper';
+import { getAccessibleHalaqahsForUser } from '../utils/halaqahHelper';
 import {
   Student,
   Halaqah,
@@ -85,10 +87,8 @@ export const QuickRewardModal: React.FC<QuickRewardModalProps> = ({
   const [locationName, setLocationName] = useState<string>('');
 
   // Date & Time
-  const todayStr = new Date().toISOString().split('T')[0];
-  const timeStr = new Date().toTimeString().substring(0, 5);
-  const [recordDate, setRecordDate] = useState<string>(todayStr);
-  const [recordTime, setRecordTime] = useState<string>(timeStr);
+  const [recordDate, setRecordDate] = useState<string>(() => getLocalDateString());
+  const [recordTime, setRecordTime] = useState<string>(() => getLocalTimeString());
 
   // Search filter for direct student selection
   const [searchStudentQuery, setSearchStudentQuery] = useState<string>('');
@@ -114,21 +114,25 @@ export const QuickRewardModal: React.FC<QuickRewardModalProps> = ({
           : currentUser?.role === 'badan_akademik' || currentUser?.role === 'guru'
           ? 'akademik'
           : 'tahfizh';
+      resetForm();
       setDivision(defaultDiv);
       loadInitialData();
-      resetForm();
     }
   }, [isOpen, initialDivision, currentUser]);
 
   const resetForm = () => {
+    const now = new Date();
+    setSelectedHalaqahId('');
+    setHalaqahStudents([]);
     setSelectedStudentId('');
     setSelectedActionId('');
     setCustomActionName('');
+    setCustomPoints(5);
     setNotes('');
     setLocationName('');
     setSupervisorName(currentUser?.name || '');
-    setRecordDate(new Date().toISOString().split('T')[0]);
-    setRecordTime(new Date().toTimeString().substring(0, 5));
+    setRecordDate(getLocalDateString(now));
+    setRecordTime(getLocalTimeString(now));
     setSearchStudentQuery('');
     setErrorMsg('');
     setSuccessData(null);
@@ -138,21 +142,14 @@ export const QuickRewardModal: React.FC<QuickRewardModalProps> = ({
     setLoading(true);
     setErrorMsg('');
     try {
-      const [allHalaqahs, studentList, actList] = await Promise.all([
+      const [allHalaqahs, allTeachers, studentList, actList] = await Promise.all([
         api.halaqah.list(),
+        api.teachers.list(),
         api.students.list(),
         api.positiveActions.list(),
       ]);
 
-      let accessibleHalaqahs = allHalaqahs;
-      if (currentUser?.role === 'teacher') {
-        const teacherId = currentUser.teacherId;
-        if (teacherId) {
-          accessibleHalaqahs = allHalaqahs.filter((h) => h.teacher_id === teacherId);
-        } else if (currentUser.assignedHalaqahs && currentUser.assignedHalaqahs.length > 0) {
-          accessibleHalaqahs = currentUser.assignedHalaqahs;
-        }
-      }
+      const accessibleHalaqahs = getAccessibleHalaqahsForUser(allHalaqahs, currentUser, allTeachers);
 
       setHalaqahs(accessibleHalaqahs);
       setAllStudents(studentList.filter((s) => s.status === 'active'));
@@ -160,6 +157,10 @@ export const QuickRewardModal: React.FC<QuickRewardModalProps> = ({
 
       if (accessibleHalaqahs.length > 0) {
         setSelectedHalaqahId(accessibleHalaqahs[0].id);
+      } else {
+        setSelectedHalaqahId('');
+        setHalaqahStudents([]);
+        setSelectedStudentId('');
       }
     } catch (err: any) {
       setErrorMsg('Gagal memuat data awal: ' + err.message);
@@ -172,15 +173,19 @@ export const QuickRewardModal: React.FC<QuickRewardModalProps> = ({
   useEffect(() => {
     if (division === 'tahfizh' && selectedHalaqahId) {
       fetchStudentsForHalaqah(selectedHalaqahId);
+    } else if (division === 'tahfizh') {
+      setHalaqahStudents([]);
+      setSelectedStudentId('');
     }
   }, [selectedHalaqahId, division]);
 
   const fetchStudentsForHalaqah = async (hId: string) => {
     try {
       const list = await api.halaqah.getStudents(hId);
-      setHalaqahStudents(list.filter((s) => s.status === 'active'));
-      if (list.length > 0) {
-        setSelectedStudentId(list[0].id);
+      const activeStudents = list.filter((s) => s.status === 'active');
+      setHalaqahStudents(activeStudents);
+      if (activeStudents.length > 0) {
+        setSelectedStudentId(activeStudents[0].id);
       } else {
         setSelectedStudentId('');
       }
@@ -317,6 +322,8 @@ export const QuickRewardModal: React.FC<QuickRewardModalProps> = ({
               onClick={() => {
                 setDivision('tahfizh');
                 setSelectedActionId('');
+                setCustomActionName('');
+                setCustomPoints(5);
                 setErrorMsg('');
               }}
               className={`flex items-center justify-center gap-1.5 min-h-[42px] py-2 px-1.5 sm:px-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer ${
@@ -333,6 +340,8 @@ export const QuickRewardModal: React.FC<QuickRewardModalProps> = ({
               onClick={() => {
                 setDivision('kesantrian');
                 setSelectedActionId('');
+                setCustomActionName('');
+                setCustomPoints(5);
                 setErrorMsg('');
               }}
               className={`flex items-center justify-center gap-1.5 min-h-[42px] py-2 px-1.5 sm:px-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer ${
@@ -349,6 +358,8 @@ export const QuickRewardModal: React.FC<QuickRewardModalProps> = ({
               onClick={() => {
                 setDivision('akademik');
                 setSelectedActionId('');
+                setCustomActionName('');
+                setCustomPoints(5);
                 setErrorMsg('');
                 if (!locationName) setLocationName('Ruang Kelas / KBM');
               }}
@@ -455,9 +466,9 @@ export const QuickRewardModal: React.FC<QuickRewardModalProps> = ({
               {division === 'tahfizh' ? (
                 /* Tahfizh: Pick Halaqah then Pick Student */
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
+                  <div className="min-w-0">
                     <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1">
-                      <Users className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                      <Users className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                       <span>Halaqah Al-Qur'an</span>
                     </label>
                     <select
@@ -466,17 +477,23 @@ export const QuickRewardModal: React.FC<QuickRewardModalProps> = ({
                       className="w-full text-xs sm:text-sm px-3 py-2.5 rounded-xl border border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#161d31] text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
                       required
                     >
+                      <option value="">-- Pilih Halaqah --</option>
                       {halaqahs.map((h) => (
                         <option key={h.id} value={h.id}>
                           {h.name} {h.teacher_name ? `(${h.teacher_name})` : ''}
                         </option>
                       ))}
                     </select>
+                    {!loading && halaqahs.length === 0 && (
+                      <p className="mt-1.5 text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/50 rounded-lg px-2.5 py-1.5">
+                        Belum ada halaqah aktif yang terhubung ke akun {currentUser?.name || 'ini'}. Hubungi Admin untuk menautkan akun di menu Data Halaqah.
+                      </p>
+                    )}
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1">
-                      <User className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                      <User className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                       <span>Pilih Santri</span>
                     </label>
                     <select
@@ -619,30 +636,30 @@ export const QuickRewardModal: React.FC<QuickRewardModalProps> = ({
               </div>
 
               {/* Date & Time */}
-              <div className="grid grid-cols-2 gap-3">
-                <div>
+              <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-3">
+                <div className="min-w-0">
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1">
-                    <Calendar className="w-3.5 h-3.5 text-slate-500" />
+                    <Calendar className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                     <span>Tanggal</span>
                   </label>
                   <input
                     type="date"
                     value={recordDate}
                     onChange={(e) => setRecordDate(e.target.value)}
-                    className="w-full text-xs sm:text-sm px-3 py-2 rounded-xl border border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#161d31] text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                    className="w-full min-w-0 text-xs sm:text-sm px-2.5 sm:px-3 py-2 rounded-xl border border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#161d31] text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
                   />
                 </div>
 
-                <div>
+                <div className="min-w-0">
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1">
-                    <Clock className="w-3.5 h-3.5 text-slate-500" />
+                    <Clock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                     <span>Waktu</span>
                   </label>
                   <input
                     type="time"
                     value={recordTime}
                     onChange={(e) => setRecordTime(e.target.value)}
-                    className="w-full text-xs sm:text-sm px-3 py-2 rounded-xl border border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#161d31] text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                    className="w-full min-w-0 text-xs sm:text-sm px-2.5 sm:px-3 py-2 rounded-xl border border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#161d31] text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
                   />
                 </div>
               </div>
