@@ -219,7 +219,6 @@ router.put('/:id/cancel', async (req: Request, res: Response) => {
        WHERE id = ?`,
       [actorName, reason.trim(), id]
     );
-    await persistDb();
 
     logAudit({
       userName: actorName,
@@ -229,6 +228,8 @@ router.put('/:id/cancel', async (req: Request, res: Response) => {
       oldData: { status: 'active', points: record.points_deducted },
       newData: { status: 'cancelled', reason: reason.trim() },
     });
+
+    await persistDb();
 
     return res.json({ success: true, message: 'Catatan kebaikan berhasil dibatalkan' });
   } catch (err: any) {
@@ -249,7 +250,6 @@ router.delete('/:id', async (req: Request, res: Response) => {
 
     run('DELETE FROM positive_records WHERE id = ?', [id]);
     addTombstone(id, 'positive_record');
-    await persistDb();
 
     logAudit({
       userName: actorName,
@@ -258,6 +258,8 @@ router.delete('/:id', async (req: Request, res: Response) => {
       recordId: id,
       oldData: record,
     });
+
+    await persistDb();
 
     return res.json({ success: true, message: 'Catatan kebaikan berhasil dihapus permanen' });
   } catch (err: any) {

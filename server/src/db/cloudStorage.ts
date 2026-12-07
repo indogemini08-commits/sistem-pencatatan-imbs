@@ -87,7 +87,7 @@ export async function loadCloudSnapshot(): Promise<any | null> {
         headers: { Authorization: `Bearer ${kvToken}` },
       });
       if (res.ok) {
-        const json = await res.json();
+        const json = (await res.json()) as { result?: unknown };
         if (json.result) {
           const parsed = typeof json.result === 'string' ? JSON.parse(json.result) : json.result;
           console.log('[CloudStorage] Snapshot berhasil dimuat dari Vercel KV.');

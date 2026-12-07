@@ -31,7 +31,7 @@ import {
   Target,
   Globe,
 } from 'lucide-react';
-import { User, DashboardStats, Halaqah, Student } from '../types';
+import { User, SchoolSettings, DashboardStats, Halaqah, Student } from '../types';
 import { api } from '../services/api';
 import { storageSync } from '../services/storageSync';
 import { StatusBadge } from '../components/Badge';
@@ -988,6 +988,7 @@ export const DisciplineTrendChart: React.FC<DisciplineTrendChartProps> = ({
 
 interface DashboardProps {
   currentUser: User | null;
+  settings?: SchoolSettings | null;
   onOpenQuickRecord: () => void;
   onOpenQuickReward?: () => void;
   onSelectTab: (tab: string) => void;
@@ -996,6 +997,7 @@ interface DashboardProps {
 
 export const Dashboard: React.FC<DashboardProps> = ({
   currentUser,
+  settings,
   onOpenQuickRecord,
   onOpenQuickReward,
   onSelectTab,
@@ -1016,6 +1018,69 @@ export const Dashboard: React.FC<DashboardProps> = ({
   // Calendar State for interactive widget
   const [calendarDate, setCalendarDate] = useState<Date>(new Date());
   const [chartTimeframe, setChartTimeframe] = useState<'week' | 'month' | 'semester'>('week');
+
+  // Dates in current month that actually have recorded violations or positive actions
+  const activeActivityDates = useMemo(() => {
+    const set = new Set<string>();
+    (stats?.monthDaysTrend || []).forEach((d) => {
+      if ((d.count || 0) > 0 || (d.positiveCount || 0) > 0) {
+        set.add(d.date);
+      }
+    });
+    return set;
+  }, [stats?.monthDaysTrend]);
+
+  // Real KPI summary derived from live server stats
+  const liveKpi = useMemo(() => {
+    const totalStudents = stats?.summary?.totalStudents || 0;
+    const attentionCount = stats?.studentsNeedingAttention?.length || 0;
+    const safeStudents = Math.max(0, totalStudents - attentionCount);
+    const safeZonePercent =
+      totalStudents > 0 ? Math.max(0, Math.min(100, Math.round((safeStudents / totalStudents) * 100))) : 100;
+
+    const tahfizhCount = stats?.summary?.tahfizhRecordsCount || 0;
+    const tahfizhNet = Math.max(
+      0,
+      (stats?.summary?.tahfizhTotalPoints || 0) - (stats?.summary?.tahfizhDeductedPoints || 0)
+    );
+    const kesantrianCount = stats?.summary?.kesantrianRecordsCount || 0;
+    const kesantrianNet = Math.max(
+      0,
+      (stats?.summary?.kesantrianTotalPoints || 0) - (stats?.summary?.kesantrianDeductedPoints || 0)
+    );
+    const positiveCount = stats?.summary?.totalPositiveRecords || 0;
+    const positiveDeducted = stats?.summary?.totalPointsDeducted || 0;
+
+    const totalAllCases =
+      tahfizhCount + kesantrianCount + (stats?.summary?.akademikRecordsCount || 0);
+    const tahfizhSharePct =
+      totalAllCases > 0 ? Math.round((tahfizhCount / totalAllCases) * 100) : 0;
+    const kesantrianSharePct =
+      totalAllCases > 0 ? Math.round((kesantrianCount / totalAllCases) * 100) : 0;
+    const totalPointsGross = stats?.summary?.totalPoints || 0;
+    const rewardOffsetPct =
+      totalPointsGross > 0
+        ? Math.min(100, Math.round((positiveDeducted / totalPointsGross) * 100))
+        : positiveCount > 0
+        ? 100
+        : 0;
+
+    return {
+      totalStudents,
+      attentionCount,
+      safeStudents,
+      safeZonePercent,
+      tahfizhCount,
+      tahfizhNet,
+      tahfizhSharePct,
+      kesantrianCount,
+      kesantrianNet,
+      kesantrianSharePct,
+      positiveCount,
+      positiveDeducted,
+      rewardOffsetPct,
+    };
+  }, [stats]);
 
   // Interactive Calendar Helpers
   const currentMonthYear = calendarDate.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
@@ -1039,11 +1104,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
         today.getDate() === d &&
         today.getMonth() === month &&
         today.getFullYear() === year;
-      const hasEvent = d % 4 === 0;
+      const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      const hasEvent = activeActivityDates.has(dateStr);
       days.push({ day: d, isToday, hasEvent });
     }
     return days;
-  }, [calendarDate]);
+  }, [calendarDate, activeActivityDates]);
 
   const handlePrevMonth = () => {
     setCalendarDate(new Date(calendarDate.getFullYear(), calendarDate.getMonth() - 1, 1));
@@ -1717,11 +1783,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </p>
             <div className="mt-4 space-y-1.5">
               <div className="flex items-center justify-between text-[11px]">
-                <span className="text-slate-500 dark:text-slate-400 font-medium">Tingkat Ketertiban</span>
-                <span className="font-bold text-slate-900 dark:text-white">94%</span>
+                <span className="text-slate-500 dark:text-slate-400 font-medium">Catatan Aktif</span>
+                <span className="font-bold text-slate-900 dark:text-white">
+                  {liveKpi.tahfizhCount} kasus • {liveKpi.tahfizhNet} pts
+                </span>
               </div>
               <div className="h-1.5 rounded-full bg-slate-100 dark:bg-white/10 overflow-hidden">
-                <div className="h-full bg-gradient-to-r from-emerald-500 to-teal-400 rounded-full w-[94%]" />
+                <div
+                  className="h-full bg-gradient-to-r from-emerald-500 to-teal-400 rounded-full transition-all duration-500"
+                  style={{ width: `${liveKpi.tahfizhSharePct}%` }}
+                />
               </div>
             </div>
           </div>
@@ -1743,15 +1814,20 @@ export const Dashboard: React.FC<DashboardProps> = ({
               Kedisiplinan Asrama
             </h3>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-              Shalat berjamaah, jam malam & adab
+              Shalat berjamaah, jam malam &amp; adab
             </p>
             <div className="mt-4 space-y-1.5">
               <div className="flex items-center justify-between text-[11px]">
-                <span className="text-slate-500 dark:text-slate-400 font-medium">Tingkat Kepatuhan</span>
-                <span className="font-bold text-slate-900 dark:text-white">88%</span>
+                <span className="text-slate-500 dark:text-slate-400 font-medium">Catatan Aktif</span>
+                <span className="font-bold text-slate-900 dark:text-white">
+                  {liveKpi.kesantrianCount} kasus • {liveKpi.kesantrianNet} pts
+                </span>
               </div>
               <div className="h-1.5 rounded-full bg-slate-100 dark:bg-white/10 overflow-hidden">
-                <div className="h-full bg-gradient-to-r from-blue-500 to-indigo-400 rounded-full w-[88%]" />
+                <div
+                  className="h-full bg-gradient-to-r from-blue-500 to-indigo-400 rounded-full transition-all duration-500"
+                  style={{ width: `${liveKpi.kesantrianSharePct}%` }}
+                />
               </div>
             </div>
           </div>
@@ -1770,18 +1846,23 @@ export const Dashboard: React.FC<DashboardProps> = ({
               </span>
             </div>
             <h3 className="mt-3 text-sm font-bold text-slate-900 dark:text-white group-hover:text-purple-600 dark:group-hover:text-purple-400 transition-colors">
-              Apresiasi & Prestasi
+              Apresiasi &amp; Prestasi
             </h3>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
               Reward kebaikan pengurang poin
             </p>
             <div className="mt-4 space-y-1.5">
               <div className="flex items-center justify-between text-[11px]">
-                <span className="text-slate-500 dark:text-slate-400 font-medium">Santri Berprestasi</span>
-                <span className="font-bold text-slate-900 dark:text-white">92%</span>
+                <span className="text-slate-500 dark:text-slate-400 font-medium">Poin Ditebus</span>
+                <span className="font-bold text-slate-900 dark:text-white">
+                  {liveKpi.positiveCount} amalan • -{liveKpi.positiveDeducted} pts
+                </span>
               </div>
               <div className="h-1.5 rounded-full bg-slate-100 dark:bg-white/10 overflow-hidden">
-                <div className="h-full bg-gradient-to-r from-purple-500 to-pink-500 rounded-full w-[92%]" />
+                <div
+                  className="h-full bg-gradient-to-r from-purple-500 to-pink-500 rounded-full transition-all duration-500"
+                  style={{ width: `${liveKpi.rewardOffsetPct}%` }}
+                />
               </div>
             </div>
           </div>
@@ -2072,7 +2153,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     fill="none"
                     stroke="url(#gaugeGradient)"
                     strokeWidth="3.5"
-                    strokeDasharray="92, 100"
+                    strokeDasharray={`${liveKpi.safeZonePercent}, 100`}
                     strokeLinecap="round"
                   />
                   <defs>
@@ -2083,18 +2164,24 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   </defs>
                 </svg>
                 <div className="absolute inset-0 flex flex-col items-center justify-center">
-                  <span className="text-base font-black text-slate-900 dark:text-white">92%</span>
+                  <span className="text-base font-black text-slate-900 dark:text-white">{liveKpi.safeZonePercent}%</span>
                 </div>
               </div>
 
               <div>
-                <h4 className="text-sm font-bold text-slate-900 dark:text-white">Kedisiplinan Prima!</h4>
+                <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                  {liveKpi.safeZonePercent >= 85
+                    ? 'Kedisiplinan Prima!'
+                    : liveKpi.safeZonePercent >= 60
+                    ? 'Perlu Pemantauan'
+                    : 'Butuh Pembinaan Intensif'}
+                </h4>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
-                  Sebagian besar santri berada di zona aman tanpa sanksi pelanggaran berat.
+                  {liveKpi.safeStudents} dari {liveKpi.totalStudents} santri berada di zona aman tanpa sanksi pembinaan.
                 </p>
                 <div className="mt-2 flex items-center gap-1.5 text-[10px] text-indigo-600 dark:text-indigo-300 font-bold">
                   <Clock className="w-3 h-3" />
-                  <span>Periode Aktif Semester Ganjil</span>
+                  <span>Tahun Ajaran {settings?.current_academic_year || '2025/2026'}</span>
                 </div>
               </div>
             </div>

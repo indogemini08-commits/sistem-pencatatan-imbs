@@ -49,17 +49,24 @@ export const FirstTimePasswordModal: React.FC<FirstTimePasswordModalProps> = ({
 
     setSubmitting(true);
     try {
-      await api.auth.changePassword({
+      const res = await api.auth.changePassword({
         userId: currentUser.id,
         newPassword: newPassword,
         actorName: currentUser.name,
       });
 
-      const updatedUser: User = {
-        ...currentUser,
-        mustChangePassword: false,
-        must_change_password: 0,
-      };
+      const updatedUser: User = res.user
+        ? {
+            ...currentUser,
+            ...res.user,
+            mustChangePassword: false,
+            must_change_password: 0,
+          }
+        : {
+            ...currentUser,
+            mustChangePassword: false,
+            must_change_password: 0,
+          };
 
       onPasswordChanged(updatedUser);
     } catch (err: any) {
@@ -73,7 +80,7 @@ export const FirstTimePasswordModal: React.FC<FirstTimePasswordModalProps> = ({
   const isTooShort = newPassword && newPassword.length < 6;
 
   return (
-    <div className="min-h-screen bg-[#0b0f19] flex items-center justify-center p-4 sm:p-6 text-slate-100 selection:bg-indigo-500 selection:text-white">
+    <div className="min-h-screen bg-slate-50 dark:bg-[#0b0f19] flex items-center justify-center p-4 sm:p-6 text-slate-900 dark:text-slate-100 selection:bg-indigo-500 selection:text-white">
       <div className="w-full max-w-lg saas-card overflow-hidden shadow-2xl animate-scale-in">
         {/* Banner Header */}
         <div className="bg-gradient-to-r from-purple-900 via-indigo-900 to-indigo-800 text-white p-6 sm:p-8 relative overflow-hidden">
@@ -219,7 +226,7 @@ export const FirstTimePasswordModal: React.FC<FirstTimePasswordModalProps> = ({
           </form>
 
           {/* Logout Option */}
-          <div className="pt-4 border-t border-slate-100 dark:border-white/[0.08] flex items-center justify-between text-xs text-slate-400">
+          <div className="pt-4 border-t border-slate-100 dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
             <span>Bukan akun milik Anda?</span>
             <button
               type="button"

@@ -1,32 +1,13 @@
 import { Router, Request, Response } from 'express';
 import { query, get, run, logAudit, persistDb, addTombstone } from '../db/database';
+import {
+  getThresholdStatusForPoints,
+  getPositiveDeductionsMap,
+  computeNetPointsFromRow,
+} from '../utils/pointCalculator';
+import { getWibDateString } from '../utils/dateHelper';
 
 const router = Router();
-
-// Helper to determine threshold status based on points
-function getStatusForPoints(points: number, thresholds: any[]) {
-  for (const th of thresholds) {
-    if (points >= th.minimum_points && points <= th.maximum_points) {
-      return {
-        statusName: th.status_name,
-        badgeColor: th.badge_color,
-        description: th.description,
-      };
-    }
-  }
-  // Default fallback if above highest
-  if (thresholds.length > 0) {
-    const highest = thresholds[thresholds.length - 1];
-    if (points >= highest.minimum_points) {
-      return {
-        statusName: highest.status_name,
-        badgeColor: highest.badge_color,
-        description: highest.description,
-      };
-    }
-  }
-  return { statusName: 'AMAN', badgeColor: 'emerald', description: 'Kondisi baik' };
-}
 
 // GET all students
 router.get('/', (req: Request, res: Response) => {
@@ -52,63 +33,14 @@ router.get('/', (req: Request, res: Response) => {
       ORDER BY s.name ASC
     `);
 
-    // Fetch positive deductions per student
-    const deductionsList = query<any>(`
-      SELECT student_id,
-             COALESCE(SUM(points_deducted), 0) as total_deducted,
-             COALESCE(SUM(CASE WHEN division = 'tahfizh' THEN points_deducted ELSE 0 END), 0) as tahfizh_deducted,
-             COALESCE(SUM(CASE WHEN division = 'kesantrian' THEN points_deducted ELSE 0 END), 0) as kesantrian_deducted,
-             COALESCE(SUM(CASE WHEN division = 'akademik' THEN points_deducted ELSE 0 END), 0) as akademik_deducted,
-             COALESCE(SUM(CASE WHEN division = 'tahfizh' THEN 1 ELSE 0 END), 0) as tahfizh_positive_count,
-             COALESCE(SUM(CASE WHEN division = 'kesantrian' THEN 1 ELSE 0 END), 0) as kesantrian_positive_count,
-             COALESCE(SUM(CASE WHEN division = 'akademik' THEN 1 ELSE 0 END), 0) as akademik_positive_count,
-             COUNT(*) as positive_count
-      FROM positive_records
-      WHERE status = 'active'
-      GROUP BY student_id
-    `);
-
-    const deductionsMap = new Map<string, any>();
-    for (const d of deductionsList) {
-      deductionsMap.set(d.student_id, d);
-    }
+    const deductionsMap = getPositiveDeductionsMap();
 
     const enriched = students.map(s => {
-      const grossTahfizh = Number(s.gross_tahfizh_points || 0);
-      const grossKesantrian = Number(s.gross_kesantrian_points || 0);
-      const grossAkademik = Number(s.gross_akademik_points || 0);
-
-      const dInfo = deductionsMap.get(s.id) || {};
-      const deductedTahfizh = Number(dInfo.tahfizh_deducted || 0);
-      const deductedKesantrian = Number(dInfo.kesantrian_deducted || 0);
-      const deductedAkademik = Number(dInfo.akademik_deducted || 0);
-      const totalDeductions = Number(dInfo.total_deducted || 0);
-      const positiveCount = Number(dInfo.positive_count || 0);
-
-      const netTahfizh = Math.max(0, grossTahfizh - deductedTahfizh);
-      const netKesantrian = Math.max(0, grossKesantrian - deductedKesantrian);
-      const netAkademik = Math.max(0, grossAkademik - deductedAkademik);
-      const totalNetPts = netTahfizh + netKesantrian + netAkademik;
-
-      const st = getStatusForPoints(totalNetPts, thresholds);
+      const points = computeNetPointsFromRow(s, deductionsMap.get(s.id));
+      const st = getThresholdStatusForPoints(points.total_points, thresholds);
       return {
         ...s,
-        total_points: totalNetPts,
-        tahfizh_points: netTahfizh,
-        kesantrian_points: netKesantrian,
-        akademik_points: netAkademik,
-        gross_total_points: grossTahfizh + grossKesantrian + grossAkademik,
-        gross_tahfizh_points: grossTahfizh,
-        gross_kesantrian_points: grossKesantrian,
-        gross_akademik_points: grossAkademik,
-        tahfizh_deductions: deductedTahfizh,
-        kesantrian_deductions: deductedKesantrian,
-        akademik_deductions: deductedAkademik,
-        tahfizh_positive_count: Number(dInfo.tahfizh_positive_count || 0),
-        kesantrian_positive_count: Number(dInfo.kesantrian_positive_count || 0),
-        akademik_positive_count: Number(dInfo.akademik_positive_count || 0),
-        total_deductions: totalDeductions,
-        positive_count: positiveCount,
+        ...points,
         status_info: st,
       };
     });
@@ -181,7 +113,7 @@ router.get('/portal/:nis', (req: Request, res: Response) => {
     const netAkademik = Math.max(0, grossAkademik - deductedAkademik);
     const totalNetPoints = netTahfizh + netKesantrian + netAkademik;
 
-    const statusInfo = getStatusForPoints(totalNetPoints, thresholds);
+    const statusInfo = getThresholdStatusForPoints(totalNetPoints, thresholds);
 
     // School Settings for Kop & contact
     const settings = get<any>('SELECT * FROM school_settings LIMIT 1') || null;
@@ -267,7 +199,7 @@ router.get('/:id', (req: Request, res: Response) => {
     const netAkademik = Math.max(0, grossAkademik - deductedAkademik);
     const totalNetPoints = netTahfizh + netKesantrian + netAkademik;
 
-    const statusInfo = getStatusForPoints(totalNetPoints, thresholds);
+    const statusInfo = getThresholdStatusForPoints(totalNetPoints, thresholds);
 
     // Halaqah history
     const history = query<any>(`
@@ -341,8 +273,8 @@ router.post('/', async (req: Request, res: Response) => {
       const hInfo = get<any>('SELECT teacher_id FROM halaqah WHERE id = ?', [halaqahId]);
       run(
         `INSERT INTO student_halaqah_history (id, student_id, halaqah_id, teacher_id, academic_year, class, start_date)
-         VALUES (?, ?, ?, ?, ?, ?, date('now', 'localtime'))`,
-        ['hist_' + studentId, studentId, halaqahId, hInfo?.teacher_id || null, academicYear, studentClass.trim()]
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        ['hist_' + studentId, studentId, halaqahId, hInfo?.teacher_id || null, academicYear, studentClass.trim(), getWibDateString()]
       );
     }
 
@@ -405,8 +337,8 @@ router.put('/:id', async (req: Request, res: Response) => {
       const histId = 'hist_' + Math.random().toString(36).substring(2, 8);
       run(
         `INSERT INTO student_halaqah_history (id, student_id, halaqah_id, teacher_id, academic_year, class, start_date)
-         VALUES (?, ?, ?, ?, ?, ?, date('now', 'localtime'))`,
-        [histId, id, updatedHalaqahId, hInfo?.teacher_id || null, updatedYear, updatedClass]
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [histId, id, updatedHalaqahId, hInfo?.teacher_id || null, updatedYear, updatedClass, getWibDateString()]
       );
     }
 
@@ -447,9 +379,6 @@ router.delete('/:id', async (req: Request, res: Response) => {
     run('DELETE FROM students WHERE id = ?', [targetId]);
     addTombstone(targetId, 'student');
 
-    // Ensure database changes are flushed immediately to disk and Neon cloud
-    await persistDb();
-
     logAudit({
       userName: actorName,
       action: 'DELETE_STUDENT',
@@ -457,6 +386,9 @@ router.delete('/:id', async (req: Request, res: Response) => {
       recordId: targetId,
       oldData: student,
     });
+
+    // Ensure database changes and audit logs are flushed immediately to disk and Neon cloud
+    await persistDb();
 
     console.log(`[DELETE_STUDENT] Santri ${student.name} (${targetId}) dan seluruh histori berhasil dihapus permanen oleh ${actorName}.`);
     return res.json({ success: true, message: 'Santri beserta histori berhasil dihapus secara permanen' });
@@ -594,8 +526,8 @@ router.post('/import', async (req: Request, res: Response) => {
       if (halaqahId) {
         run(
           `INSERT INTO student_halaqah_history (id, student_id, halaqah_id, teacher_id, academic_year, class, start_date)
-           VALUES (?, ?, ?, ?, ?, ?, date('now', 'localtime'))`,
-          ['hist_' + studentId, studentId, halaqahId, teacherId, academicYear, studentClass]
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          ['hist_' + studentId, studentId, halaqahId, teacherId, academicYear, studentClass, getWibDateString()]
         );
       }
 

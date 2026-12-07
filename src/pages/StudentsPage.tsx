@@ -47,19 +47,27 @@ interface StudentsPageProps {
   currentUser: User | null;
   onSelectStudent: (studentId: string) => void;
   settings?: SchoolSettings | null;
+  initialSearch?: string;
 }
 
 export const StudentsPage: React.FC<StudentsPageProps> = ({
   currentUser,
   onSelectStudent,
   settings,
+  initialSearch,
 }) => {
+  const canManageStudents =
+    currentUser?.role === 'admin' ||
+    currentUser?.role === 'coordinator' ||
+    currentUser?.role === 'kepala_kesantrian' ||
+    currentUser?.role === 'badan_akademik';
+
   const [students, setStudents] = useState<Student[]>([]);
   const [halaqahs, setHalaqahs] = useState<Halaqah[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
 
   // Search & Filters
-  const [search, setSearch] = useState<string>('');
+  const [search, setSearch] = useState<string>(initialSearch || '');
   const [selectedClass, setSelectedClass] = useState<string>('all');
   const [selectedDivision, setSelectedDivision] = useState<'all' | 'tahfizh' | 'kesantrian' | 'akademik'>('all');
   const [sortBy, setSortBy] = useState<string>('name');
@@ -98,10 +106,20 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({
   const [importSuccessMsg, setImportSuccessMsg] = useState<string>('');
 
   useEffect(() => {
+    if (initialSearch !== undefined) {
+      setSearch(initialSearch);
+    }
+  }, [initialSearch]);
+
+  useEffect(() => {
     loadStudentsAndHalaqah();
 
     const handleDataChanged = (e: any) => {
-      if (!e?.detail?.resource || e?.detail?.resource === 'student' || e?.detail?.resource === 'record' || e?.detail?.resource === 'all') {
+      const resource = e?.detail?.resource;
+      if (
+        !resource ||
+        ['student', 'record', 'positive-record', 'positive_record', 'halaqah', 'teachers', 'all'].includes(resource)
+      ) {
         loadStudentsAndHalaqah();
       }
     };
@@ -538,7 +556,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({
         {/* Buttons: Tambah Santri, Import Excel, Export, Bulk Delete */}
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3 w-full sm:w-auto">
           {/* Bulk Delete button — appears when selections are active */}
-          {selectedIds.size > 0 && (
+          {canManageStudents && selectedIds.size > 0 && (
             <button
               onClick={() => setShowBulkConfirm(true)}
               className="w-full sm:w-auto justify-center min-h-[44px] px-4 py-2.5 bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-bold rounded-xl shadow-sm transition-all flex items-center gap-2 active:scale-[0.98] animate-pulse-once cursor-pointer"
@@ -548,26 +566,30 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({
             </button>
           )}
 
-          <button
-            onClick={handleOpenAddModal}
-            className="w-full sm:w-auto justify-center min-h-[44px] px-6 py-2.5 bg-gradient-to-r from-purple-600 via-indigo-600 to-indigo-700 hover:from-purple-500 hover:to-indigo-500 text-white text-xs sm:text-sm font-bold rounded-xl shadow-lg shadow-indigo-500/25 transition-all flex items-center gap-2.5 active:scale-[0.98] cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <Plus className="w-4 h-4 shrink-0" />
-            <span className="pr-0.5">Tambah Santri</span>
-          </button>
+          {canManageStudents && (
+            <button
+              onClick={handleOpenAddModal}
+              className="w-full sm:w-auto justify-center min-h-[44px] px-6 py-2.5 bg-gradient-to-r from-purple-600 via-indigo-600 to-indigo-700 hover:from-purple-500 hover:to-indigo-500 text-white text-xs sm:text-sm font-bold rounded-xl shadow-lg shadow-indigo-500/25 transition-all flex items-center gap-2.5 active:scale-[0.98] cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-4 h-4 shrink-0" />
+              <span className="pr-0.5">Tambah Santri</span>
+            </button>
+          )}
 
-          <button
-            onClick={() => {
-              setImportFile(null);
-              setParsedRows([]);
-              setImportSuccessMsg('');
-              setIsImportModalOpen(true);
-            }}
-            className="w-full sm:w-auto justify-center min-h-[44px] px-4 py-2.5 bg-white dark:bg-[#15213b] hover:bg-slate-50 dark:hover:bg-[#1e2d4e] text-slate-800 dark:text-white text-xs sm:text-sm font-bold rounded-xl border border-slate-300 dark:border-white/20 shadow-sm transition-all flex items-center gap-2 active:scale-[0.98] cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <FileSpreadsheet className="w-4 h-4 text-emerald-500 shrink-0" />
-            <span>Import Excel</span>
-          </button>
+          {canManageStudents && (
+            <button
+              onClick={() => {
+                setImportFile(null);
+                setParsedRows([]);
+                setImportSuccessMsg('');
+                setIsImportModalOpen(true);
+              }}
+              className="w-full sm:w-auto justify-center min-h-[44px] px-4 py-2.5 bg-white dark:bg-[#15213b] hover:bg-slate-50 dark:hover:bg-[#1e2d4e] text-slate-800 dark:text-white text-xs sm:text-sm font-bold rounded-xl border border-slate-300 dark:border-white/20 shadow-sm transition-all flex items-center gap-2 active:scale-[0.98] cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <FileSpreadsheet className="w-4 h-4 text-emerald-500 shrink-0" />
+              <span>Import Excel</span>
+            </button>
+          )}
 
           <button
             onClick={handleExportStudents}
@@ -829,33 +851,37 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({
               </div>
 
               {/* One-Handed Action Buttons */}
-              <div className="grid grid-cols-3 gap-2 pt-1">
+              <div className={`grid ${canManageStudents ? 'grid-cols-3' : 'grid-cols-1'} gap-2 pt-1`}>
                 <button
                   type="button"
                   onClick={() => onSelectStudent(s.id)}
                   className="min-h-[40px] px-2 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 font-bold text-xs flex items-center justify-center gap-1 border border-indigo-200 dark:border-indigo-800 active:scale-95 transition-all cursor-pointer"
                 >
                   <Eye className="w-3.5 h-3.5" />
-                  <span>Profil</span>
+                  <span>{canManageStudents ? 'Profil' : 'Lihat Profil Santri'}</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => handleOpenEditModal(s)}
-                  className="min-h-[40px] px-2 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/50 text-amber-700 dark:text-amber-300 font-bold text-xs flex items-center justify-center gap-1 border border-amber-200 dark:border-amber-800 active:scale-95 transition-all cursor-pointer"
-                >
-                  <Edit2 className="w-3.5 h-3.5" />
-                  <span>Edit</span>
-                </button>
+                {canManageStudents && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenEditModal(s)}
+                    className="min-h-[40px] px-2 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/50 text-amber-700 dark:text-amber-300 font-bold text-xs flex items-center justify-center gap-1 border border-amber-200 dark:border-amber-800 active:scale-95 transition-all cursor-pointer"
+                  >
+                    <Edit2 className="w-3.5 h-3.5" />
+                    <span>Edit</span>
+                  </button>
+                )}
 
-                <button
-                  type="button"
-                  onClick={() => setStudentToDelete(s)}
-                  className="min-h-[40px] px-2 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-300 font-bold text-xs flex items-center justify-center gap-1 border border-rose-200 dark:border-rose-800 active:scale-95 transition-all cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Hapus</span>
-                </button>
+                {canManageStudents && (
+                  <button
+                    type="button"
+                    onClick={() => setStudentToDelete(s)}
+                    className="min-h-[40px] px-2 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-300 font-bold text-xs flex items-center justify-center gap-1 border border-rose-200 dark:border-rose-800 active:scale-95 transition-all cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Hapus</span>
+                  </button>
+                )}
               </div>
             </div>
           ))
@@ -870,15 +896,17 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({
           <table className="w-full text-left text-xs sm:text-sm">
             <thead className="bg-slate-100/95 dark:bg-[#161e33] text-slate-800 dark:text-slate-100 uppercase text-[11px] font-black tracking-wider border-b-2 border-slate-300 dark:border-white/[0.18]">
               <tr>
-                <th className="px-4 py-3.5 text-center w-10 whitespace-nowrap">
-                  <input
-                    type="checkbox"
-                    checked={allFilteredSelected}
-                    onChange={toggleSelectAll}
-                    className="w-4 h-4 rounded border-slate-300 dark:border-slate-500 bg-white dark:bg-slate-800 text-rose-600 focus:ring-rose-500 cursor-pointer"
-                    title="Pilih semua"
-                  />
-                </th>
+                {canManageStudents && (
+                  <th className="px-4 py-3.5 text-center w-10 whitespace-nowrap">
+                    <input
+                      type="checkbox"
+                      checked={allFilteredSelected}
+                      onChange={toggleSelectAll}
+                      className="w-4 h-4 rounded border-slate-300 dark:border-slate-500 bg-white dark:bg-slate-800 text-rose-600 focus:ring-rose-500 cursor-pointer"
+                      title="Pilih semua"
+                    />
+                  </th>
+                )}
                 <th className="px-4 py-3.5 text-center w-12 whitespace-nowrap">#</th>
                 <th className="px-4 py-3.5 whitespace-nowrap">NIS</th>
                 <th className="px-4 py-3.5 min-w-[200px] whitespace-nowrap">Nama Santri</th>
@@ -892,14 +920,16 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({
             <tbody className="divide-y divide-slate-200/90 dark:divide-white/[0.1]">
               {filteredStudents.map((s, idx) => (
                 <tr key={s.id} className={`hover:bg-indigo-50/70 dark:hover:bg-indigo-900/20 even:bg-slate-50/40 dark:even:bg-white/[0.02] transition-colors ${selectedIds.has(s.id) ? 'bg-rose-50/70 dark:bg-rose-950/40' : ''}`}>
-                  <td className="px-4 py-3.5 text-center whitespace-nowrap">
-                    <input
-                      type="checkbox"
-                      checked={selectedIds.has(s.id)}
-                      onChange={() => toggleSelectStudent(s.id)}
-                      className="w-4 h-4 rounded border-slate-300 dark:border-slate-500 bg-white dark:bg-slate-800 text-rose-600 focus:ring-rose-500 cursor-pointer"
-                    />
-                  </td>
+                  {canManageStudents && (
+                    <td className="px-4 py-3.5 text-center whitespace-nowrap">
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.has(s.id)}
+                        onChange={() => toggleSelectStudent(s.id)}
+                        className="w-4 h-4 rounded border-slate-300 dark:border-slate-500 bg-white dark:bg-slate-800 text-rose-600 focus:ring-rose-500 cursor-pointer"
+                      />
+                    </td>
+                  )}
                   <td className="px-4 py-3.5 text-center font-black text-slate-700 dark:text-slate-200 whitespace-nowrap">
                     {idx + 1}
                   </td>
@@ -1007,20 +1037,24 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({
                       >
                         <Eye className="w-4 h-4" />
                       </button>
-                      <button
-                        onClick={() => handleOpenEditModal(s)}
-                        title="Edit Data Santri"
-                        className="p-1.5 rounded-lg text-slate-700 dark:text-slate-200 hover:text-amber-600 dark:hover:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-900/40 border border-slate-200/80 dark:border-white/10 hover:border-amber-300 dark:hover:border-amber-700 transition-all cursor-pointer"
-                      >
-                        <Edit2 className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={() => setStudentToDelete(s)}
-                        title="Hapus Santri"
-                        className="p-1.5 rounded-lg text-slate-700 dark:text-slate-200 hover:text-rose-600 dark:hover:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-900/40 border border-slate-200/80 dark:border-white/10 hover:border-rose-300 dark:hover:border-rose-700 transition-all cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      {canManageStudents && (
+                        <>
+                          <button
+                            onClick={() => handleOpenEditModal(s)}
+                            title="Edit Data Santri"
+                            className="p-1.5 rounded-lg text-slate-700 dark:text-slate-200 hover:text-amber-600 dark:hover:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-900/40 border border-slate-200/80 dark:border-white/10 hover:border-amber-300 dark:hover:border-amber-700 transition-all cursor-pointer"
+                          >
+                            <Edit2 className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() => setStudentToDelete(s)}
+                            title="Hapus Santri"
+                            className="p-1.5 rounded-lg text-slate-700 dark:text-slate-200 hover:text-rose-600 dark:hover:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-900/40 border border-slate-200/80 dark:border-white/10 hover:border-rose-300 dark:hover:border-rose-700 transition-all cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -1028,7 +1062,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({
 
               {filteredStudents.length === 0 && (
                 <tr>
-                  <td colSpan={9} className="text-center py-12 text-slate-400">
+                  <td colSpan={canManageStudents ? 9 : 8} className="text-center py-12 text-slate-400">
                     Tidak ditemukan data santri yang cocok dengan filter.
                   </td>
                 </tr>

@@ -141,7 +141,7 @@ export const api = {
     refreshSession: (userId: string) =>
       fetchJson<{ user: User }>(`${API_BASE}/auth/session/${encodeURIComponent(userId)}`),
     changePassword: (data: { userId: string; oldPassword?: string; newPassword: string; actorName?: string }) =>
-      fetchJson<{ message: string }>(`${API_BASE}/auth/change-password`, {
+      fetchJson<{ message: string; user?: User }>(`${API_BASE}/auth/change-password`, {
         method: 'POST',
         body: JSON.stringify(data),
       }),
@@ -516,6 +516,19 @@ export const api = {
         const today = getLocalDateString();
         const currentMonth = today.substring(0, 7);
 
+        const tahfizhTotalPoints = tahfizhRecords.reduce((sum, r) => sum + Number(r.points_snapshot || 0), 0);
+        const kesantrianTotalPoints = kesantrianRecords.reduce((sum, r) => sum + Number(r.points_snapshot || 0), 0);
+        const akademikTotalPoints = akademikRecords.reduce((sum, r) => sum + Number(r.points_snapshot || 0), 0);
+        const tahfizhDeductedPoints = tahfizhPos.reduce((sum, pr) => sum + Number(pr.points_deducted || 0), 0);
+        const kesantrianDeductedPoints = kesantrianPos.reduce((sum, pr) => sum + Number(pr.points_deducted || 0), 0);
+        const akademikDeductedPoints = akademikPos.reduce((sum, pr) => sum + Number(pr.points_deducted || 0), 0);
+        const netTotalPoints =
+          division && division !== 'all'
+            ? Math.max(0, totalPoints - totalPointsDeducted)
+            : Math.max(0, tahfizhTotalPoints - tahfizhDeductedPoints) +
+              Math.max(0, kesantrianTotalPoints - kesantrianDeductedPoints) +
+              Math.max(0, akademikTotalPoints - akademikDeductedPoints);
+
         return {
           summary: {
             totalStudents: students.length,
@@ -526,17 +539,17 @@ export const api = {
             todayCount: scopedRecords.filter((r) => r.date === today).length,
             monthCount: scopedRecords.filter((r) => r.date && r.date.startsWith(currentMonth)).length,
             tahfizhRecordsCount: tahfizhRecords.length,
-            tahfizhTotalPoints: tahfizhRecords.reduce((sum, r) => sum + Number(r.points_snapshot || 0), 0),
+            tahfizhTotalPoints,
             kesantrianRecordsCount: kesantrianRecords.length,
-            kesantrianTotalPoints: kesantrianRecords.reduce((sum, r) => sum + Number(r.points_snapshot || 0), 0),
+            kesantrianTotalPoints,
             akademikRecordsCount: akademikRecords.length,
-            akademikTotalPoints: akademikRecords.reduce((sum, r) => sum + Number(r.points_snapshot || 0), 0),
+            akademikTotalPoints,
             totalPositiveRecords,
             totalPointsDeducted,
-            tahfizhDeductedPoints: tahfizhPos.reduce((sum, pr) => sum + Number(pr.points_deducted || 0), 0),
-            kesantrianDeductedPoints: kesantrianPos.reduce((sum, pr) => sum + Number(pr.points_deducted || 0), 0),
-            akademikDeductedPoints: akademikPos.reduce((sum, pr) => sum + Number(pr.points_deducted || 0), 0),
-            netTotalPoints: Math.max(0, totalPoints - totalPointsDeducted),
+            tahfizhDeductedPoints,
+            kesantrianDeductedPoints,
+            akademikDeductedPoints,
+            netTotalPoints,
           },
           topStudents: [],
           byCategory: [],

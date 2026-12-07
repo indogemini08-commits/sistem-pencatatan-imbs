@@ -1,7 +1,9 @@
 import { Router, Request, Response } from 'express';
-import { query, get, run, persistDb, exportDatabaseState, importDatabaseState, addTombstone } from '../db/database';
-import { getActiveCloudProvider, loadCloudSnapshot, saveCloudSnapshot } from '../db/cloudStorage';
+import { get, run, persistDb, exportDatabaseState, importDatabaseState, addTombstone } from '../db/database';
+import { getActiveCloudProvider } from '../db/cloudStorage';
 import { seedDatabase } from '../db/seed';
+import { reconcileTeachersAndUsers } from '../utils/teacherSync';
+import { getWibDateString } from '../utils/dateHelper';
 
 const router = Router();
 
@@ -34,10 +36,10 @@ router.get('/state', (req: Request, res: Response) => {
 router.post('/state', async (req: Request, res: Response) => {
   try {
     const cloud = getActiveCloudProvider();
-    const { clientState, delta } = req.body || {};
+    const { clientState, delta, forceRestore } = req.body || {};
 
-    // In production with cloud database active (PostgreSQL / Neon), prevent stale client snapshots from overwriting server authority
-    if (cloud.isConnected && clientState) {
+    // In production with cloud database active (PostgreSQL / Neon), prevent stale background client snapshots from overwriting server authority (unless explicit Admin restore)
+    if (cloud.isConnected && clientState && !forceRestore) {
       console.warn('[Sync] Ignored unverified clientState overwrite while cloud database is active.');
       return res.json({
         success: true,
@@ -47,9 +49,10 @@ router.post('/state', async (req: Request, res: Response) => {
       });
     }
 
-    // 1. If a full snapshot is provided (only allowed when cloud is not connected, e.g. local migration)
+    // 1. If a full snapshot restore is provided
     if (clientState && (Array.isArray(clientState.students) || Array.isArray(clientState.users) || Array.isArray(clientState.violations))) {
       importDatabaseState(clientState);
+      reconcileTeachersAndUsers();
       await persistDb();
       return res.json({
         success: true,
@@ -211,7 +214,7 @@ router.post('/state', async (req: Request, res: Response) => {
                 r.teacher_name_snapshot || 'Pembina',
                 r.student_class_snapshot || '-',
                 r.academic_year_snapshot || '2025/2026',
-                r.date || new Date().toISOString().split('T')[0],
+                r.date || getWibDateString(),
                 r.time || '00:00',
                 r.notes || '',
                 r.status || 'active',
@@ -246,7 +249,7 @@ router.post('/state', async (req: Request, res: Response) => {
                 pr.teacher_name_snapshot || 'Pembina',
                 pr.student_class_snapshot || '-',
                 pr.academic_year_snapshot || '2025/2026',
-                pr.date || new Date().toISOString().split('T')[0],
+                pr.date || getWibDateString(),
                 pr.time || '00:00',
                 pr.notes || '',
                 pr.status || 'active',
@@ -339,6 +342,8 @@ router.post('/state', async (req: Request, res: Response) => {
           );
         }
       }
+
+      reconcileTeachersAndUsers();
 
       // Flush to disk and cloud
       await persistDb();

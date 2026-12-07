@@ -24,7 +24,7 @@ router.get('/', (req: Request, res: Response) => {
 // POST create user
 router.post('/', async (req: Request, res: Response) => {
   try {
-    const { name, email, password, role, status = 'active', phone, actorName = 'Admin' } = req.body;
+    const { name, email, password, role, status = 'active', phone, must_change_password, actorName = 'Admin' } = req.body;
     if (!name || !email || !password || !role) {
       return res.status(400).json({ error: 'Nama, email, password, dan role wajib diisi' });
     }
@@ -35,20 +35,19 @@ router.post('/', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Email / Username sudah terdaftar untuk pengguna lain' });
     }
 
+    const mustChangeFlag = must_change_password !== undefined ? (must_change_password ? 1 : 0) : 1;
     const userId = 'usr_' + Math.random().toString(36).substring(2, 9) + Date.now().toString(36);
     run(
       `INSERT INTO users (id, name, email, password_hash, role, status, must_change_password, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, 1, datetime('now', 'localtime'))`,
-      [userId, name.trim(), cleanEmail, password, role, status]
+       VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now', 'localtime'))`,
+      [userId, name.trim(), cleanEmail, password, role, status, mustChangeFlag]
     );
 
     // If role is teacher (muhafizh), link existing unlinked teacher or create without duplicating. Role 'guru' does NOT hold halaqah.
+    let teacherId: string | null = null;
     if (role === 'teacher') {
-      ensureTeacherLinkedForUser(userId, name, phone);
+      teacherId = ensureTeacherLinkedForUser(userId, name, phone);
     }
-
-    // Persist immediately to disk and cloud
-    await persistDb();
 
     logAudit({
       userName: actorName,
@@ -58,6 +57,9 @@ router.post('/', async (req: Request, res: Response) => {
       newData: { name: name.trim(), email: cleanEmail, role, status },
     });
 
+    // Persist immediately to disk and cloud
+    await persistDb();
+
     return res.status(201).json({
       message: 'Pengguna berhasil ditambahkan',
       userId,
@@ -66,9 +68,11 @@ router.post('/', async (req: Request, res: Response) => {
         name: name.trim(),
         email: cleanEmail,
         password,
-        must_change_password: 1,
+        must_change_password: mustChangeFlag,
         role,
         status,
+        teacher_id: teacherId,
+        teacher_phone: phone || '',
         created_at: new Date().toISOString(),
       },
     });
@@ -108,6 +112,7 @@ router.put('/:id', async (req: Request, res: Response) => {
     );
 
     // If role is not teacher, ensure no teacher/halaqah record is held
+    let teacherId: string | null = null;
     if (updatedRole !== 'teacher') {
       const existingTeacher = get<any>('SELECT id FROM teachers WHERE user_id = ?', [id]);
       if (existingTeacher) {
@@ -115,11 +120,8 @@ router.put('/:id', async (req: Request, res: Response) => {
         run('DELETE FROM teachers WHERE id = ?', [existingTeacher.id]);
       }
     } else if (updatedRole === 'teacher') {
-      ensureTeacherLinkedForUser(id, updatedName, phone);
+      teacherId = ensureTeacherLinkedForUser(id, updatedName, phone);
     }
-
-    // Persist immediately to disk and cloud
-    await persistDb();
 
     logAudit({
       userName: actorName,
@@ -129,6 +131,9 @@ router.put('/:id', async (req: Request, res: Response) => {
       oldData: { name: oldUser.name, email: oldUser.email, role: oldUser.role, status: oldUser.status },
       newData: { name: updatedName, email: cleanEmail, role: updatedRole, status: updatedStatus },
     });
+
+    // Persist immediately to disk and cloud
+    await persistDb();
 
     return res.json({
       message: 'Data pengguna berhasil diperbarui',
@@ -140,6 +145,7 @@ router.put('/:id', async (req: Request, res: Response) => {
         must_change_password: updatedMustChange,
         role: updatedRole,
         status: updatedStatus,
+        teacher_id: teacherId,
         created_at: oldUser.created_at,
       },
     });
@@ -174,9 +180,6 @@ router.delete('/:id', async (req: Request, res: Response) => {
     run('DELETE FROM users WHERE id = ?', [id]);
     addTombstone(id, 'user');
 
-    // Persist immediately to disk and cloud
-    await persistDb();
-
     logAudit({
       userName: actorName,
       action: 'DELETE_USER',
@@ -184,6 +187,9 @@ router.delete('/:id', async (req: Request, res: Response) => {
       recordId: id,
       oldData: { name: user.name, email: user.email, role: user.role },
     });
+
+    // Persist immediately to disk and cloud
+    await persistDb();
 
     return res.json({ message: 'Pengguna berhasil dihapus' });
   } catch (err: any) {

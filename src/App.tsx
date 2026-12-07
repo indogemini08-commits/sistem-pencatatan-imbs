@@ -41,6 +41,7 @@ export function App() {
   const [isQuickRecordOpen, setIsQuickRecordOpen] = useState<boolean>(false);
   const [isQuickRewardOpen, setIsQuickRewardOpen] = useState<boolean>(false);
   const [appLoading, setAppLoading] = useState<boolean>(true);
+  const [navSearchQuery, setNavSearchQuery] = useState<string>('');
 
   const handleUserUpdated = (updatedUser: User) => {
     setCurrentUser(updatedUser);
@@ -248,6 +249,13 @@ export function App() {
           }}
           onSelectStudent={handleSelectStudent}
           onSettingsUpdated={loadSettings}
+          searchQuery={navSearchQuery}
+          onSearchChange={setNavSearchQuery}
+          onSearchSubmit={(q) => {
+            setNavSearchQuery(q);
+            setSelectedStudentId(null);
+            setCurrentTab('students');
+          }}
         />
 
         {/* Page Content Container - Expanded Frame for Widescreen Ergonomics */}
@@ -255,6 +263,7 @@ export function App() {
           {currentTab === 'dashboard' && (
             <Dashboard
               currentUser={currentUser}
+              settings={settings}
               onOpenQuickRecord={() => setIsQuickRecordOpen(true)}
               onOpenQuickReward={() => setIsQuickRewardOpen(true)}
               onSelectTab={setCurrentTab}
@@ -267,6 +276,7 @@ export function App() {
               currentUser={currentUser}
               onSelectStudent={handleSelectStudent}
               settings={settings}
+              initialSearch={navSearchQuery}
             />
           )}
 
@@ -335,6 +345,7 @@ export function App() {
               currentUser={currentUser}
               settings={settings}
               onSelectStudent={handleSelectStudent}
+              onOpenQuickReward={() => setIsQuickRewardOpen(true)}
               initialDivision={
                 currentTab === 'rewards_tahfizh'
                   ? 'tahfizh'
@@ -347,14 +358,14 @@ export function App() {
             />
           )}
 
-          {currentTab === 'users' && (
+          {currentTab === 'users' && currentUser.role === 'admin' && (
             <UserManagementPage
               currentUser={currentUser}
               onUserUpdated={handleUserUpdated}
             />
           )}
 
-          {currentTab === 'settings' && (
+          {currentTab === 'settings' && currentUser.role === 'admin' && (
             <SettingsPage
               currentUser={currentUser}
               settings={settings}
@@ -362,7 +373,18 @@ export function App() {
             />
           )}
 
-          {currentTab === 'audit' && <AuditLogPage />}
+          {currentTab === 'audit' && currentUser.role === 'admin' && <AuditLogPage />}
+
+          {['users', 'settings', 'audit'].includes(currentTab) && currentUser.role !== 'admin' && (
+            <Dashboard
+              currentUser={currentUser}
+              settings={settings}
+              onOpenQuickRecord={() => setIsQuickRecordOpen(true)}
+              onOpenQuickReward={() => setIsQuickRewardOpen(true)}
+              onSelectTab={setCurrentTab}
+              onSelectStudent={handleSelectStudent}
+            />
+          )}
 
           {currentTab === 'parent_portal' && (
             <ParentPortalPage
@@ -387,6 +409,7 @@ export function App() {
       {/* Mobile Bottom Navigation Bar */}
       <MobileBottomNav
         currentTab={currentTab}
+        userRole={currentUser.role}
         onSelectTab={(tab) => {
           setCurrentTab(tab);
           setSelectedStudentId(null);

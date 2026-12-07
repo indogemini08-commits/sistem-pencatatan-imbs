@@ -37,6 +37,9 @@ interface NavbarProps {
   onSelectTab?: (tab: string) => void;
   onSelectStudent?: (studentId: string) => void;
   onSettingsUpdated?: () => void;
+  searchQuery?: string;
+  onSearchChange?: (q: string) => void;
+  onSearchSubmit?: (q: string) => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -49,6 +52,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   currentTab = 'dashboard',
   onSelectTab,
   onSelectStudent,
+  searchQuery = '',
+  onSearchChange,
+  onSearchSubmit,
 }) => {
   const [isNotificationOpen, setIsNotificationOpen] = useState<boolean>(false);
   const [unreadCount, setUnreadCount] = useState<number>(0);
@@ -199,10 +205,16 @@ export const Navbar: React.FC<NavbarProps> = ({
         <Search className="w-3.5 h-3.5 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400" />
         <input
           type="text"
+          value={searchQuery}
+          onChange={(e) => onSearchChange?.(e.target.value)}
           placeholder="Cari santri, NIS, halaqah..."
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && onSelectTab) {
-              onSelectTab('students');
+            if (e.key === 'Enter') {
+              if (onSearchSubmit) {
+                onSearchSubmit(searchQuery);
+              } else if (onSelectTab) {
+                onSelectTab('students');
+              }
             }
           }}
           className="w-full pl-9 pr-4 py-1.5 text-xs rounded-full bg-white/80 dark:bg-white/[0.08] border border-slate-300 dark:border-white/[0.14] text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-slate-400 font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500/50 shadow-inner transition-all"

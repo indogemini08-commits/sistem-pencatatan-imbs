@@ -156,11 +156,15 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         if (!json.students && !json.users) {
           throw new Error('File cadangan tidak valid (format data tidak sesuai).');
         }
-        await fetch('/api/sync/state', {
+        const res = await fetch('/api/sync/state', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ clientState: json }),
+          body: JSON.stringify({ clientState: json, forceRestore: true }),
         });
+        if (!res.ok) {
+          const errBody = await res.json().catch(() => ({}));
+          throw new Error(errBody.error || `Server error (${res.status})`);
+        }
         setSuccessMsg('Cadangan data berhasil dipulihkan secara penuh! Memuat ulang sistem...');
         onSettingsUpdated();
         setTimeout(() => window.location.reload(), 1200);

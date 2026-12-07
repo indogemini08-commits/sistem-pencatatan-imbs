@@ -99,7 +99,8 @@ export const RecordsHistoryPage: React.FC<RecordsHistoryPageProps> = ({
     loadRecordsAndOptions();
 
     const handleDataChanged = (e: any) => {
-      if (!e?.detail?.resource || e?.detail?.resource === 'record' || e?.detail?.resource === 'student' || e?.detail?.resource === 'all') {
+      const resource = e?.detail?.resource;
+      if (!resource || ['record', 'student', 'halaqah', 'teachers', 'all'].includes(resource)) {
         loadRecordsAndOptions();
       }
     };
@@ -561,24 +562,24 @@ export const RecordsHistoryPage: React.FC<RecordsHistoryPageProps> = ({
           </div>
 
           {/* Tanggal Dari & Sampai */}
-          <div className="grid grid-cols-2 sm:contents gap-2">
-            <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2">
+          <div className="grid grid-cols-1 min-[400px]:grid-cols-2 sm:contents gap-2">
+            <div className="min-w-0 flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2">
               <span className="text-[11px] sm:text-xs font-bold text-slate-800 dark:text-slate-200 whitespace-nowrap sm:w-10">Dari:</span>
               <input
                 type="date"
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
-                className="w-full text-xs sm:text-sm px-3 py-2 rounded-xl border border-slate-300 dark:border-white/[0.18] bg-white dark:bg-[#161d31] text-slate-900 dark:text-white font-semibold focus:border-indigo-500 dark:focus:border-indigo-400 min-h-[42px] outline-none"
+                className="w-full min-w-0 text-xs sm:text-sm px-3 py-2 rounded-xl border border-slate-300 dark:border-white/[0.18] bg-white dark:bg-[#161d31] text-slate-900 dark:text-white font-semibold focus:border-indigo-500 dark:focus:border-indigo-400 min-h-[42px] outline-none"
               />
             </div>
 
-            <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2">
+            <div className="min-w-0 flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2">
               <span className="text-[11px] sm:text-xs font-bold text-slate-800 dark:text-slate-200 whitespace-nowrap sm:w-12">Sampai:</span>
               <input
                 type="date"
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
-                className="w-full text-xs sm:text-sm px-3 py-2 rounded-xl border border-slate-300 dark:border-white/[0.18] bg-white dark:bg-[#161d31] text-slate-900 dark:text-white font-semibold focus:border-indigo-500 dark:focus:border-indigo-400 min-h-[42px] outline-none"
+                className="w-full min-w-0 text-xs sm:text-sm px-3 py-2 rounded-xl border border-slate-300 dark:border-white/[0.18] bg-white dark:bg-[#161d31] text-slate-900 dark:text-white font-semibold focus:border-indigo-500 dark:focus:border-indigo-400 min-h-[42px] outline-none"
               />
             </div>
           </div>
@@ -611,11 +612,17 @@ export const RecordsHistoryPage: React.FC<RecordsHistoryPageProps> = ({
               >
                 <option value="all">Semua Kategori</option>
                 <option value="Tahfizh">Tahfizh</option>
-                <option value="Ibadah & Shalat">Ibadah & Shalat</option>
+                <option value="Ibadah & Shalat">Ibadah &amp; Shalat</option>
                 <option value="Ketertiban Asrama">Ketertiban Asrama</option>
                 <option value="Kedisiplinan">Kedisiplinan</option>
                 <option value="Kehadiran">Kehadiran</option>
-                <option value="Adab & Akhlak">Adab & Akhlak</option>
+                <option value="Adab & Akhlak">Adab &amp; Akhlak</option>
+                <option value="Akademik">Akademik</option>
+                <option value="Tugas & PR">Tugas &amp; PR</option>
+                <option value="Ketertiban Kelas">Ketertiban Kelas</option>
+                <option value="Ujian & Evaluasi">Ujian &amp; Evaluasi</option>
+                <option value="Kehadiran KBM">Kehadiran KBM</option>
+                <option value="Lainnya">Lainnya</option>
               </select>
             </div>
 

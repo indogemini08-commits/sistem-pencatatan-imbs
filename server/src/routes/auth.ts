@@ -1,10 +1,10 @@
 import { Router, Request, Response } from 'express';
-import { get, logAudit, persistDb } from '../db/database';
+import { get, run, logAudit, persistDb } from '../db/database';
 import { buildUserSessionPayload } from '../utils/teacherSync';
 
 const router = Router();
 
-router.post('/login', (req: Request, res: Response) => {
+router.post('/login', async (req: Request, res: Response) => {
   try {
     const { email, password } = req.body;
     if (!email || !password) {
@@ -25,6 +25,7 @@ router.post('/login', (req: Request, res: Response) => {
       recordId: user.id,
       newData: { email: user.email, role: user.role }
     });
+    await persistDb().catch(() => {});
 
     const sessionData = {
       ...buildUserSessionPayload(user),
@@ -68,6 +69,9 @@ router.post('/change-password', async (req: Request, res: Response) => {
     if (!userId || !newPassword) {
       return res.status(400).json({ error: 'Data tidak lengkap' });
     }
+    if (String(newPassword).length < 6) {
+      return res.status(400).json({ error: 'Kata sandi baru minimal harus 6 karakter' });
+    }
 
     const user = get<any>('SELECT * FROM users WHERE id = ?', [userId]);
     if (!user) return res.status(404).json({ error: 'Pengguna tidak ditemukan' });
@@ -76,7 +80,7 @@ router.post('/change-password', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Password lama tidak cocok' });
     }
 
-    run('UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?', [newPassword, userId]);
+    run('UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?', [String(newPassword), userId]);
 
     logAudit({
       userId: userId,
@@ -87,7 +91,12 @@ router.post('/change-password', async (req: Request, res: Response) => {
     });
 
     await persistDb();
-    return res.json({ message: 'Password berhasil diperbarui' });
+
+    const updatedUser = get<any>('SELECT * FROM users WHERE id = ?', [userId]);
+    return res.json({
+      message: 'Password berhasil diperbarui',
+      user: updatedUser ? buildUserSessionPayload(updatedUser) : undefined,
+    });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }

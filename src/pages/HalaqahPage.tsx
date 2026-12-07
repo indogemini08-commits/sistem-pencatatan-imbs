@@ -32,6 +32,11 @@ export const HalaqahPage: React.FC<HalaqahPageProps> = ({
   const [halaqahs, setHalaqahs] = useState<Halaqah[]>([]);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const canManageHalaqah =
+    currentUser?.role === 'admin' ||
+    currentUser?.role === 'coordinator' ||
+    currentUser?.role === 'kepala_kesantrian' ||
+    currentUser?.role === 'badan_akademik';
 
   // Modals
   const [isAddModalOpen, setIsAddModalOpen] = useState<boolean>(false);
@@ -210,13 +215,15 @@ export const HalaqahPage: React.FC<HalaqahPageProps> = ({
           </p>
         </div>
 
-        <button
-          onClick={handleOpenAdd}
-          className="w-full sm:w-auto justify-center min-h-[44px] px-6 py-2.5 bg-gradient-to-r from-purple-600 via-indigo-600 to-indigo-700 hover:from-purple-500 hover:to-indigo-500 text-white text-xs sm:text-sm font-bold rounded-xl shadow-lg shadow-indigo-500/25 transition-all flex items-center gap-2.5 cursor-pointer active:scale-[0.98] whitespace-nowrap shrink-0"
-        >
-          <Plus className="w-4 h-4 shrink-0" />
-          <span className="pr-0.5">Tambah Halaqah Baru</span>
-        </button>
+        {canManageHalaqah && (
+          <button
+            onClick={handleOpenAdd}
+            className="w-full sm:w-auto justify-center min-h-[44px] px-6 py-2.5 bg-gradient-to-r from-purple-600 via-indigo-600 to-indigo-700 hover:from-purple-500 hover:to-indigo-500 text-white text-xs sm:text-sm font-bold rounded-xl shadow-lg shadow-indigo-500/25 transition-all flex items-center gap-2.5 cursor-pointer active:scale-[0.98] whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-4 h-4 shrink-0" />
+            <span className="pr-0.5">Tambah Halaqah Baru</span>
+          </button>
+        )}
       </div>
 
       {/* Success Notification Banner */}
@@ -251,22 +258,24 @@ export const HalaqahPage: React.FC<HalaqahPageProps> = ({
                 <div className="p-3.5 rounded-2xl bg-gradient-to-tr from-indigo-600/20 via-purple-600/20 to-transparent dark:from-indigo-500/30 dark:via-purple-500/20 text-indigo-700 dark:text-indigo-300 ring-1 ring-indigo-500/30 shadow-inner">
                   <BookOpen className="w-6 h-6" />
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    onClick={() => handleOpenEdit(h)}
-                    title="Edit Nama Halaqah & Pengampu"
-                    className="p-2 rounded-xl text-slate-700 dark:text-slate-200 hover:text-amber-700 dark:hover:text-amber-300 bg-slate-100/90 dark:bg-white/10 hover:bg-amber-100/90 dark:hover:bg-amber-950/50 border border-slate-200 dark:border-white/10 transition-all cursor-pointer shadow-xs active:scale-95"
-                  >
-                    <Edit2 className="w-4 h-4" />
-                  </button>
-                  <button
-                    onClick={() => setHalaqahToDelete(h)}
-                    title="Hapus Halaqah"
-                    className="p-2 rounded-xl text-slate-700 dark:text-slate-200 hover:text-rose-700 dark:hover:text-rose-300 bg-slate-100/90 dark:bg-white/10 hover:bg-rose-100/90 dark:hover:bg-rose-950/50 border border-slate-200 dark:border-white/10 transition-all cursor-pointer shadow-xs active:scale-95"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
+                {canManageHalaqah && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={() => handleOpenEdit(h)}
+                      title="Edit Nama Halaqah & Pengampu"
+                      className="p-2 rounded-xl text-slate-700 dark:text-slate-200 hover:text-amber-700 dark:hover:text-amber-300 bg-slate-100/90 dark:bg-white/10 hover:bg-amber-100/90 dark:hover:bg-amber-950/50 border border-slate-200 dark:border-white/10 transition-all cursor-pointer shadow-xs active:scale-95"
+                    >
+                      <Edit2 className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => setHalaqahToDelete(h)}
+                      title="Hapus Halaqah"
+                      className="p-2 rounded-xl text-slate-700 dark:text-slate-200 hover:text-rose-700 dark:hover:text-rose-300 bg-slate-100/90 dark:bg-white/10 hover:bg-rose-100/90 dark:hover:bg-rose-950/50 border border-slate-200 dark:border-white/10 transition-all cursor-pointer shadow-xs active:scale-95"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Halaqah Title */}

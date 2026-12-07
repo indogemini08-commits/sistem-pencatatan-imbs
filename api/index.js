@@ -410,7 +410,8 @@ async function loadSqlJsEngine() {
   } catch (asmErr) {
     console.warn("sql-asm.js gagal dimuat, mencoba sql.js default:", asmErr);
     const mod = await import("sql.js");
-    const init = mod.default || mod;
+    const candidate = "default" in mod ? mod.default : mod;
+    const init = candidate;
     return await init();
   }
 }
@@ -753,7 +754,7 @@ function runMigrations(database) {
 function addTombstone(id, entityType) {
   if (!db || !id) return;
   try {
-    run2(
+    run(
       "INSERT OR REPLACE INTO tombstones (id, entity_type, created_at) VALUES (?, ?, datetime('now', 'localtime'))",
       [id, entityType]
     );
@@ -797,6 +798,11 @@ function exportDatabaseState() {
       state[t] = [];
     }
   }
+  try {
+    state.audit_logs = query("SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 300");
+  } catch {
+    state.audit_logs = [];
+  }
   return state;
 }
 function importDatabaseState(snapshot) {
@@ -813,7 +819,8 @@ function importDatabaseState(snapshot) {
     "violation_records",
     "positive_actions",
     "positive_records",
-    "tombstones"
+    "tombstones",
+    "audit_logs"
   ];
   db.run("PRAGMA foreign_keys = OFF;");
   for (const t of tables) {
@@ -893,7 +900,7 @@ function get(sql, params = []) {
   const rows = query(sql, params);
   return rows.length > 0 ? rows[0] : null;
 }
-function run2(sql, params = []) {
+function run(sql, params = []) {
   if (!db) throw new Error("Database belum diinisialisasi");
   if (params && params.length > 0) {
     db.run(sql, params);
@@ -904,7 +911,7 @@ function run2(sql, params = []) {
 }
 function logAudit(options) {
   const id = "aud_" + Math.random().toString(36).substring(2, 9) + Date.now().toString(36);
-  run2(
+  run(
     `INSERT INTO audit_logs (id, user_id, user_name, action, table_name, record_id, old_data, new_data, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now', 'localtime'))`,
     [
@@ -949,7 +956,7 @@ function seedTeachersIfEmpty() {
   const tombstones = getTombstones();
   for (const t of DEFAULT_TEACHERS) {
     if (tombstones.has(t.id)) continue;
-    run2(
+    run(
       `INSERT INTO teachers (id, user_id, name, phone, status, created_at)
        VALUES (?, ?, ?, ?, ?, datetime('now', 'localtime'))`,
       [t.id, t.userId || null, t.name, t.phone, t.status]
@@ -962,7 +969,7 @@ function seedHalaqahIfEmpty() {
   const tombstones = getTombstones();
   for (const h of DEFAULT_HALAQAHS) {
     if (tombstones.has(h.id)) continue;
-    run2(
+    run(
       `INSERT INTO halaqah (id, name, teacher_id, schedule, location, academic_year, status, created_at)
        VALUES (?, ?, ?, ?, ?, ?, 'active', datetime('now', 'localtime'))`,
       [h.id, h.name, h.teacherId, h.schedule, h.location, h.academicYear]
@@ -976,13 +983,13 @@ function seedStudentsIfEmpty() {
   const halaqahs = query("SELECT id, teacher_id FROM halaqah");
   for (const s of DEFAULT_STUDENTS) {
     if (tombstones.has(s.id)) continue;
-    run2(
+    run(
       `INSERT INTO students (id, student_number, name, class, gender, halaqah_id, academic_year, status, created_at)
        VALUES (?, ?, ?, ?, ?, ?, '2025/2026', 'active', datetime('now', 'localtime'))`,
       [s.id, s.nis, s.name, s.class, s.gender, s.halaqahId]
     );
     const hInfo = halaqahs.find((h) => h.id === s.halaqahId);
-    run2(
+    run(
       `INSERT INTO student_halaqah_history (id, student_id, halaqah_id, teacher_id, academic_year, class, start_date)
        VALUES (?, ?, ?, ?, '2025/2026', ?, date('now', 'localtime'))`,
       ["hist_" + s.id, s.id, s.halaqahId, hInfo?.teacher_id || null, s.class]
@@ -1010,7 +1017,7 @@ function seedKesantrianViolationsIfEmpty() {
   console.log("Menginisialisasi master pelanggaran divisi kesantrian...");
   for (const v of DEFAULT_KESANTRIAN_VIOLATIONS) {
     if (tombstones.has(v.id)) continue;
-    run2(
+    run(
       `INSERT INTO violations (id, code, name, division, category, description, default_points, status)
        VALUES (?, ?, ?, 'kesantrian', ?, ?, ?, 'active')`,
       [v.id, v.code, v.name, v.cat, v.desc, v.points]
@@ -1038,7 +1045,7 @@ function seedAkademikViolationsIfEmpty() {
   console.log("Menginisialisasi master pelanggaran divisi akademik (KBM/sekolah)...");
   for (const v of DEFAULT_AKADEMIK_VIOLATIONS) {
     if (tombstones.has(v.id)) continue;
-    run2(
+    run(
       `INSERT INTO violations (id, code, name, division, category, description, default_points, status)
        VALUES (?, ?, ?, 'akademik', ?, ?, ?, 'active')`,
       [v.id, v.code, v.name, v.cat, v.desc, v.points]
@@ -1048,7 +1055,7 @@ function seedAkademikViolationsIfEmpty() {
 function seedNewRolesIfEmpty() {
   const kesantrianUser = query("SELECT id FROM users WHERE role = 'kepala_kesantrian'")[0];
   if (!kesantrianUser) {
-    run2(
+    run(
       `INSERT INTO users (id, name, email, password_hash, role, status, created_at)
        VALUES ('usr_kesantrian', 'Ustadz Zulkifli, S.Pd.I (Kepala Kesantrian)', 'kesantrian@pesantren.id', 'kesantrian123', 'kepala_kesantrian', 'active', datetime('now', 'localtime'))`
     );
@@ -1056,7 +1063,7 @@ function seedNewRolesIfEmpty() {
   }
   const guruUser = query("SELECT id FROM users WHERE role = 'guru'")[0];
   if (!guruUser) {
-    run2(
+    run(
       `INSERT INTO users (id, name, email, password_hash, role, status, created_at)
        VALUES ('usr_guru', 'Ustadz Herman, S.Pd (Guru Pengajar)', 'guru@pesantren.id', 'guru123', 'guru', 'active', datetime('now', 'localtime'))`
     );
@@ -1064,7 +1071,7 @@ function seedNewRolesIfEmpty() {
   }
   const akademikUser = query("SELECT id FROM users WHERE role = 'badan_akademik'")[0];
   if (!akademikUser) {
-    run2(
+    run(
       `INSERT INTO users (id, name, email, password_hash, role, status, created_at)
        VALUES ('usr_akademik', 'Ustadz Abdullah Faruq, M.Pd (Badan Akademik)', 'akademik@pesantren.id', 'akademik123', 'badan_akademik', 'active', datetime('now', 'localtime'))`
     );
@@ -1098,7 +1105,7 @@ function seedPositiveActionsIfEmpty() {
     if (tombstones.has(a.id)) continue;
     const exists = query("SELECT id FROM positive_actions WHERE id = ? OR code = ?", [a.id, a.code]);
     if (exists.length === 0) {
-      run2(
+      run(
         `INSERT INTO positive_actions (id, code, name, division, category, description, default_points_deduction, status)
          VALUES (?, ?, ?, ?, ?, ?, ?, 'active')`,
         [a.id, a.code, a.name, a.division, a.cat, a.desc, a.points]
@@ -1109,13 +1116,13 @@ function seedPositiveActionsIfEmpty() {
 function seedDefaultAdminIfEmpty() {
   const existing = query("SELECT id, password_hash FROM users WHERE LOWER(email) = 'imbs@aldri'")[0];
   if (!existing) {
-    run2(
+    run(
       `INSERT INTO users (id, name, email, password_hash, role, status, created_at)
        VALUES ('usr_admin_imbs', 'Admin Utama', 'imbs@aldri', 'admin112', 'admin', 'active', datetime('now', 'localtime'))`
     );
     console.log("Seeded default admin user: imbs@aldri / admin112");
   } else if (existing.password_hash !== "admin112") {
-    run2(
+    run(
       `UPDATE users SET password_hash = 'admin112', role = 'admin', status = 'active' WHERE LOWER(email) = 'imbs@aldri'`
     );
   }
@@ -1136,7 +1143,7 @@ function seedDatabase() {
   }
   console.log("Mengisi data awal database (seeding)...");
   const tombstones = getTombstones();
-  run2(`
+  run(`
     INSERT OR IGNORE INTO school_settings (id, app_name, school_name, address, phone, email, logo_url, kop_surat_text, current_academic_year)
     VALUES (
       'settings_default',
@@ -1158,7 +1165,7 @@ function seedDatabase() {
     { id: "th_5", min: 100, max: 999, name: "TINDAKAN LANJUT", color: "red", desc: "Sidang Dewan Asatidz dan evaluasi kelanjutan kepesertaan halaqah.", order: 5 }
   ];
   for (const th of thresholds) {
-    run2(
+    run(
       `INSERT OR IGNORE INTO point_thresholds (id, minimum_points, maximum_points, status_name, badge_color, description, sort_order)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
       [th.id, th.min, th.max, th.name, th.color, th.desc, th.order]
@@ -1177,7 +1184,7 @@ function seedDatabase() {
   ];
   for (const u of users) {
     if (tombstones.has(u.id)) continue;
-    run2(
+    run(
       `INSERT OR IGNORE INTO users (id, name, email, password_hash, role, status)
        VALUES (?, ?, ?, ?, ?, 'active')`,
       [u.id, u.name, u.email, u.pass, u.role]
@@ -1197,7 +1204,7 @@ function seedDatabase() {
   ];
   for (const v of violations) {
     if (tombstones.has(v.id)) continue;
-    run2(
+    run(
       `INSERT OR IGNORE INTO violations (id, code, name, division, category, description, default_points, status)
        VALUES (?, ?, ?, 'tahfizh', ?, ?, ?, 'active')`,
       [v.id, v.code, v.name, v.cat, v.desc, v.points]
@@ -1281,7 +1288,7 @@ function ensureTeacherLinkedForUser(userId, name, phone) {
   const existingLinked = get("SELECT * FROM teachers WHERE user_id = ?", [userId]);
   if (existingLinked) {
     const updatedPhone = phone !== void 0 && phone !== "" ? phone : existingLinked.phone;
-    run2('UPDATE teachers SET name = ?, phone = ?, status = "active" WHERE id = ?', [
+    run('UPDATE teachers SET name = ?, phone = ?, status = "active" WHERE id = ?', [
       name.trim(),
       updatedPhone || "",
       existingLinked.id
@@ -1295,7 +1302,7 @@ function ensureTeacherLinkedForUser(userId, name, phone) {
   );
   if (matchingUnlinked) {
     const updatedPhone = phone !== void 0 && phone !== "" ? phone : matchingUnlinked.phone;
-    run2('UPDATE teachers SET user_id = ?, name = ?, phone = ?, status = "active" WHERE id = ?', [
+    run('UPDATE teachers SET user_id = ?, name = ?, phone = ?, status = "active" WHERE id = ?', [
       userId,
       name.trim(),
       updatedPhone || "",
@@ -1304,7 +1311,7 @@ function ensureTeacherLinkedForUser(userId, name, phone) {
     return matchingUnlinked.id;
   }
   const teacherId = "tch_" + Math.random().toString(36).substring(2, 9) + Date.now().toString(36);
-  run2(
+  run(
     `INSERT INTO teachers (id, user_id, name, phone, status, created_at)
      VALUES (?, ?, ?, ?, 'active', datetime('now', 'localtime'))`,
     [teacherId, userId, name.trim(), phone || ""]
@@ -1331,7 +1338,7 @@ function reconcileTeachersAndUsers() {
         const canCount = query("SELECT COUNT(*) as c FROM halaqah WHERE teacher_id = ?", [canonical.id])[0]?.c || 0;
         if (count > canCount) canonical = cand;
       }
-      run2("UPDATE teachers SET user_id = ? WHERE id = ?", [u.id, canonical.id]);
+      run("UPDATE teachers SET user_id = ? WHERE id = ?", [u.id, canonical.id]);
       changed = true;
       for (const dup of matchingUnlinked) {
         if (dup.id === canonical.id) continue;
@@ -1355,21 +1362,21 @@ function reconcileTeachersAndUsers() {
 }
 function mergeDuplicateTeacher(dup, canonical) {
   if (!canonical.phone && dup.phone) {
-    run2("UPDATE teachers SET phone = ? WHERE id = ?", [dup.phone, canonical.id]);
+    run("UPDATE teachers SET phone = ? WHERE id = ?", [dup.phone, canonical.id]);
     canonical.phone = dup.phone;
   }
-  run2("UPDATE halaqah SET teacher_id = ? WHERE teacher_id = ?", [canonical.id, dup.id]);
-  run2("UPDATE student_halaqah_history SET teacher_id = ? WHERE teacher_id = ?", [canonical.id, dup.id]);
-  run2("UPDATE violation_records SET teacher_id = ? WHERE teacher_id = ?", [canonical.id, dup.id]);
-  run2("UPDATE positive_records SET teacher_id = ? WHERE teacher_id = ?", [canonical.id, dup.id]);
-  run2("DELETE FROM teachers WHERE id = ?", [dup.id]);
+  run("UPDATE halaqah SET teacher_id = ? WHERE teacher_id = ?", [canonical.id, dup.id]);
+  run("UPDATE student_halaqah_history SET teacher_id = ? WHERE teacher_id = ?", [canonical.id, dup.id]);
+  run("UPDATE violation_records SET teacher_id = ? WHERE teacher_id = ?", [canonical.id, dup.id]);
+  run("UPDATE positive_records SET teacher_id = ? WHERE teacher_id = ?", [canonical.id, dup.id]);
+  run("DELETE FROM teachers WHERE id = ?", [dup.id]);
   addTombstone(dup.id, "teacher");
 }
 
 // server/src/routes/auth.ts
 import { Router } from "express";
 var router = Router();
-router.post("/login", (req, res) => {
+router.post("/login", async (req, res) => {
   try {
     const { email, password } = req.body;
     if (!email || !password) {
@@ -1387,6 +1394,8 @@ router.post("/login", (req, res) => {
       tableName: "users",
       recordId: user.id,
       newData: { email: user.email, role: user.role }
+    });
+    await persistDb().catch(() => {
     });
     const sessionData = {
       ...buildUserSessionPayload(user),
@@ -1424,12 +1433,15 @@ router.post("/change-password", async (req, res) => {
     if (!userId || !newPassword) {
       return res.status(400).json({ error: "Data tidak lengkap" });
     }
+    if (String(newPassword).length < 6) {
+      return res.status(400).json({ error: "Kata sandi baru minimal harus 6 karakter" });
+    }
     const user = get("SELECT * FROM users WHERE id = ?", [userId]);
     if (!user) return res.status(404).json({ error: "Pengguna tidak ditemukan" });
     if (oldPassword && user.password_hash !== oldPassword) {
       return res.status(400).json({ error: "Password lama tidak cocok" });
     }
-    run("UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?", [newPassword, userId]);
+    run("UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?", [String(newPassword), userId]);
     logAudit({
       userId,
       userName: actorName || user.name,
@@ -1438,7 +1450,11 @@ router.post("/change-password", async (req, res) => {
       recordId: userId
     });
     await persistDb();
-    return res.json({ message: "Password berhasil diperbarui" });
+    const updatedUser = get("SELECT * FROM users WHERE id = ?", [userId]);
+    return res.json({
+      message: "Password berhasil diperbarui",
+      user: updatedUser ? buildUserSessionPayload(updatedUser) : void 0
+    });
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
@@ -1465,7 +1481,7 @@ router2.get("/", (req, res) => {
 });
 router2.post("/", async (req, res) => {
   try {
-    const { name, email, password, role, status = "active", phone, actorName = "Admin" } = req.body;
+    const { name, email, password, role, status = "active", phone, must_change_password, actorName = "Admin" } = req.body;
     if (!name || !email || !password || !role) {
       return res.status(400).json({ error: "Nama, email, password, dan role wajib diisi" });
     }
@@ -1474,16 +1490,17 @@ router2.post("/", async (req, res) => {
     if (existing) {
       return res.status(400).json({ error: "Email / Username sudah terdaftar untuk pengguna lain" });
     }
+    const mustChangeFlag = must_change_password !== void 0 ? must_change_password ? 1 : 0 : 1;
     const userId = "usr_" + Math.random().toString(36).substring(2, 9) + Date.now().toString(36);
-    run2(
+    run(
       `INSERT INTO users (id, name, email, password_hash, role, status, must_change_password, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, 1, datetime('now', 'localtime'))`,
-      [userId, name.trim(), cleanEmail, password, role, status]
+       VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now', 'localtime'))`,
+      [userId, name.trim(), cleanEmail, password, role, status, mustChangeFlag]
     );
+    let teacherId = null;
     if (role === "teacher") {
-      ensureTeacherLinkedForUser(userId, name, phone);
+      teacherId = ensureTeacherLinkedForUser(userId, name, phone);
     }
-    await persistDb();
     logAudit({
       userName: actorName,
       action: "CREATE_USER",
@@ -1491,6 +1508,7 @@ router2.post("/", async (req, res) => {
       recordId: userId,
       newData: { name: name.trim(), email: cleanEmail, role, status }
     });
+    await persistDb();
     return res.status(201).json({
       message: "Pengguna berhasil ditambahkan",
       userId,
@@ -1499,9 +1517,11 @@ router2.post("/", async (req, res) => {
         name: name.trim(),
         email: cleanEmail,
         password,
-        must_change_password: 1,
+        must_change_password: mustChangeFlag,
         role,
         status,
+        teacher_id: teacherId,
+        teacher_phone: phone || "",
         created_at: (/* @__PURE__ */ new Date()).toISOString()
       }
     });
@@ -1525,22 +1545,22 @@ router2.put("/:id", async (req, res) => {
     const updatedStatus = status || oldUser.status;
     const updatedName = name ? name.trim() : oldUser.name;
     const updatedMustChange = must_change_password !== void 0 ? must_change_password ? 1 : 0 : oldUser.must_change_password || 0;
-    run2(
+    run(
       `UPDATE users
        SET name = ?, email = ?, password_hash = ?, role = ?, status = ?, must_change_password = ?
        WHERE id = ?`,
       [updatedName, cleanEmail, updatedPass, updatedRole, updatedStatus, updatedMustChange, id]
     );
+    let teacherId = null;
     if (updatedRole !== "teacher") {
       const existingTeacher = get("SELECT id FROM teachers WHERE user_id = ?", [id]);
       if (existingTeacher) {
-        run2("UPDATE halaqah SET teacher_id = NULL WHERE teacher_id = ?", [existingTeacher.id]);
-        run2("DELETE FROM teachers WHERE id = ?", [existingTeacher.id]);
+        run("UPDATE halaqah SET teacher_id = NULL WHERE teacher_id = ?", [existingTeacher.id]);
+        run("DELETE FROM teachers WHERE id = ?", [existingTeacher.id]);
       }
     } else if (updatedRole === "teacher") {
-      ensureTeacherLinkedForUser(id, updatedName, phone);
+      teacherId = ensureTeacherLinkedForUser(id, updatedName, phone);
     }
-    await persistDb();
     logAudit({
       userName: actorName,
       action: "UPDATE_USER",
@@ -1549,6 +1569,7 @@ router2.put("/:id", async (req, res) => {
       oldData: { name: oldUser.name, email: oldUser.email, role: oldUser.role, status: oldUser.status },
       newData: { name: updatedName, email: cleanEmail, role: updatedRole, status: updatedStatus }
     });
+    await persistDb();
     return res.json({
       message: "Data pengguna berhasil diperbarui",
       user: {
@@ -1559,6 +1580,7 @@ router2.put("/:id", async (req, res) => {
         must_change_password: updatedMustChange,
         role: updatedRole,
         status: updatedStatus,
+        teacher_id: teacherId,
         created_at: oldUser.created_at
       }
     });
@@ -1582,10 +1604,9 @@ router2.delete("/:id", async (req, res) => {
         return res.status(400).json({ error: "Tidak dapat menghapus admin utama satu-satunya" });
       }
     }
-    run2("UPDATE teachers SET user_id = NULL WHERE user_id = ?", [id]);
-    run2("DELETE FROM users WHERE id = ?", [id]);
+    run("UPDATE teachers SET user_id = NULL WHERE user_id = ?", [id]);
+    run("DELETE FROM users WHERE id = ?", [id]);
     addTombstone(id, "user");
-    await persistDb();
     logAudit({
       userName: actorName,
       action: "DELETE_USER",
@@ -1593,6 +1614,7 @@ router2.delete("/:id", async (req, res) => {
       recordId: id,
       oldData: { name: user.name, email: user.email, role: user.role }
     });
+    await persistDb();
     return res.json({ message: "Pengguna berhasil dihapus" });
   } catch (err) {
     return res.status(500).json({ error: err.message });
@@ -1642,7 +1664,7 @@ router3.post("/", async (req, res) => {
     if (existingDuplicate) {
       const targetUserId = userId || existingDuplicate.user_id || null;
       const targetPhone = phone !== void 0 && phone !== "" ? phone : existingDuplicate.phone;
-      run2(
+      run(
         `UPDATE teachers SET name = ?, phone = ?, user_id = ?, status = ? WHERE id = ?`,
         [cleanName, targetPhone || "", targetUserId, status, existingDuplicate.id]
       );
@@ -1661,7 +1683,7 @@ router3.post("/", async (req, res) => {
       }
     }
     const teacherId = "tch_" + Math.random().toString(36).substring(2, 9) + Date.now().toString(36);
-    run2(
+    run(
       `INSERT INTO teachers (id, user_id, name, phone, status, created_at)
        VALUES (?, ?, ?, ?, ?, datetime('now', 'localtime'))`,
       [teacherId, resolvedUserId, cleanName, phone || "", status]
@@ -1689,14 +1711,14 @@ router3.put("/:id", async (req, res) => {
     const updatedPhone = phone !== void 0 ? phone : oldTeacher.phone;
     const updatedUserId = userId !== void 0 ? userId : oldTeacher.user_id;
     const updatedStatus = status || oldTeacher.status;
-    run2(
+    run(
       `UPDATE teachers
        SET name = ?, phone = ?, user_id = ?, status = ?
        WHERE id = ?`,
       [updatedName, updatedPhone, updatedUserId, updatedStatus, id]
     );
     if (updatedUserId) {
-      run2("UPDATE users SET name = ? WHERE id = ?", [updatedName, updatedUserId]);
+      run("UPDATE users SET name = ? WHERE id = ?", [updatedName, updatedUserId]);
     }
     logAudit({
       userName: actorName,
@@ -1720,11 +1742,11 @@ router3.delete("/:id", async (req, res) => {
     if (!teacher) {
       return res.json({ message: "Muhafizh sudah tidak ada atau telah dihapus" });
     }
-    run2("UPDATE halaqah SET teacher_id = NULL WHERE teacher_id = ?", [id]);
-    run2("UPDATE student_halaqah_history SET teacher_id = NULL WHERE teacher_id = ?", [id]);
-    run2("UPDATE violation_records SET teacher_id = NULL WHERE teacher_id = ?", [id]);
-    run2("UPDATE positive_records SET teacher_id = NULL WHERE teacher_id = ?", [id]);
-    run2("DELETE FROM teachers WHERE id = ?", [id]);
+    run("UPDATE halaqah SET teacher_id = NULL WHERE teacher_id = ?", [id]);
+    run("UPDATE student_halaqah_history SET teacher_id = NULL WHERE teacher_id = ?", [id]);
+    run("UPDATE violation_records SET teacher_id = NULL WHERE teacher_id = ?", [id]);
+    run("UPDATE positive_records SET teacher_id = NULL WHERE teacher_id = ?", [id]);
+    run("DELETE FROM teachers WHERE id = ?", [id]);
     addTombstone(id, "teacher");
     logAudit({
       userName: actorName,
@@ -1743,6 +1765,137 @@ var teachers_default = router3;
 
 // server/src/routes/halaqah.ts
 import { Router as Router4 } from "express";
+
+// server/src/utils/pointCalculator.ts
+function getThresholdStatusForPoints(points, thresholds) {
+  for (const th of thresholds) {
+    if (points >= th.minimum_points && points <= th.maximum_points) {
+      return {
+        statusName: th.status_name,
+        badgeColor: th.badge_color,
+        description: th.description
+      };
+    }
+  }
+  if (thresholds.length > 0) {
+    const highest = thresholds[thresholds.length - 1];
+    if (points >= highest.minimum_points) {
+      return {
+        statusName: highest.status_name,
+        badgeColor: highest.badge_color,
+        description: highest.description
+      };
+    }
+  }
+  return { statusName: "AMAN", badgeColor: "emerald", description: "Kondisi baik" };
+}
+function getPositiveDeductionsMap(studentId) {
+  const whereClause = studentId ? "WHERE status = 'active' AND student_id = ?" : "WHERE status = 'active'";
+  const rows = query(
+    `SELECT student_id,
+            COALESCE(SUM(points_deducted), 0) as total_deducted,
+            COALESCE(SUM(CASE WHEN division = 'tahfizh' THEN points_deducted ELSE 0 END), 0) as tahfizh_deducted,
+            COALESCE(SUM(CASE WHEN division = 'kesantrian' THEN points_deducted ELSE 0 END), 0) as kesantrian_deducted,
+            COALESCE(SUM(CASE WHEN division = 'akademik' THEN points_deducted ELSE 0 END), 0) as akademik_deducted,
+            COALESCE(SUM(CASE WHEN division = 'tahfizh' THEN 1 ELSE 0 END), 0) as tahfizh_positive_count,
+            COALESCE(SUM(CASE WHEN division = 'kesantrian' THEN 1 ELSE 0 END), 0) as kesantrian_positive_count,
+            COALESCE(SUM(CASE WHEN division = 'akademik' THEN 1 ELSE 0 END), 0) as akademik_positive_count,
+            COUNT(*) as positive_count
+     FROM positive_records
+     ${whereClause}
+     GROUP BY student_id`,
+    studentId ? [studentId] : []
+  );
+  const map = /* @__PURE__ */ new Map();
+  for (const r of rows) {
+    map.set(r.student_id, r);
+  }
+  return map;
+}
+function computeNetPointsFromRow(raw, deductionInfo) {
+  const grossTahfizh = Number(raw?.gross_tahfizh_points || 0);
+  const grossKesantrian = Number(raw?.gross_kesantrian_points || 0);
+  const grossAkademik = Number(raw?.gross_akademik_points || 0);
+  const d = deductionInfo || {};
+  const deductedTahfizh = Number(d.tahfizh_deducted || 0);
+  const deductedKesantrian = Number(d.kesantrian_deducted || 0);
+  const deductedAkademik = Number(d.akademik_deducted || 0);
+  const netTahfizh = Math.max(0, grossTahfizh - deductedTahfizh);
+  const netKesantrian = Math.max(0, grossKesantrian - deductedKesantrian);
+  const netAkademik = Math.max(0, grossAkademik - deductedAkademik);
+  return {
+    total_points: netTahfizh + netKesantrian + netAkademik,
+    tahfizh_points: netTahfizh,
+    kesantrian_points: netKesantrian,
+    akademik_points: netAkademik,
+    gross_total_points: grossTahfizh + grossKesantrian + grossAkademik,
+    gross_tahfizh_points: grossTahfizh,
+    gross_kesantrian_points: grossKesantrian,
+    gross_akademik_points: grossAkademik,
+    tahfizh_deductions: deductedTahfizh,
+    kesantrian_deductions: deductedKesantrian,
+    akademik_deductions: deductedAkademik,
+    total_deductions: Number(d.total_deducted || deductedTahfizh + deductedKesantrian + deductedAkademik),
+    tahfizh_positive_count: Number(d.tahfizh_positive_count || 0),
+    kesantrian_positive_count: Number(d.kesantrian_positive_count || 0),
+    akademik_positive_count: Number(d.akademik_positive_count || 0),
+    positive_count: Number(d.positive_count || 0)
+  };
+}
+function getStudentPointsSummary(studentId) {
+  const raw = get(
+    `SELECT COALESCE(SUM(CASE WHEN division = 'tahfizh' THEN points_snapshot ELSE 0 END), 0) as gross_tahfizh_points,
+            COALESCE(SUM(CASE WHEN division = 'kesantrian' THEN points_snapshot ELSE 0 END), 0) as gross_kesantrian_points,
+            COALESCE(SUM(CASE WHEN division = 'akademik' THEN points_snapshot ELSE 0 END), 0) as gross_akademik_points
+     FROM violation_records
+     WHERE student_id = ? AND status = 'active'`,
+    [studentId]
+  );
+  const dMap = getPositiveDeductionsMap(studentId);
+  return computeNetPointsFromRow(raw, dMap.get(studentId));
+}
+
+// server/src/utils/dateHelper.ts
+function getWibDateParts(date = /* @__PURE__ */ new Date()) {
+  const wibMs = date.getTime() + 7 * 60 * 60 * 1e3;
+  const wib = new Date(wibMs);
+  const year = wib.getUTCFullYear();
+  const month = wib.getUTCMonth() + 1;
+  const day = wib.getUTCDate();
+  const hour = wib.getUTCHours();
+  const minute = wib.getUTCMinutes();
+  const dayOfWeek = wib.getUTCDay();
+  const dateStr = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  const timeStr = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+  return { year, month, day, hour, minute, dateStr, timeStr, dayOfWeek };
+}
+function getWibDateString(date = /* @__PURE__ */ new Date()) {
+  return getWibDateParts(date).dateStr;
+}
+function getWibTimeString(date = /* @__PURE__ */ new Date()) {
+  return getWibDateParts(date).timeStr;
+}
+function addDaysToDateString(dateStr, offsetDays) {
+  const [y, m, d] = dateStr.split("-").map((n) => parseInt(n, 10));
+  const dt = new Date(Date.UTC(y, m - 1, d + offsetDays));
+  const ry = dt.getUTCFullYear();
+  const rm = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const rd = String(dt.getUTCDate()).padStart(2, "0");
+  return `${ry}-${rm}-${rd}`;
+}
+function getLastNMonthsWib(count, referenceDate = /* @__PURE__ */ new Date()) {
+  const { year, month } = getWibDateParts(referenceDate);
+  const result = [];
+  for (let i = count - 1; i >= 0; i--) {
+    const dt = new Date(Date.UTC(year, month - 1 - i, 1));
+    const ry = dt.getUTCFullYear();
+    const rm = String(dt.getUTCMonth() + 1).padStart(2, "0");
+    result.push(`${ry}-${rm}`);
+  }
+  return result;
+}
+
+// server/src/routes/halaqah.ts
 var router4 = Router4();
 router4.get("/", (req, res) => {
   try {
@@ -1766,7 +1919,7 @@ router4.post("/", async (req, res) => {
       return res.status(400).json({ error: "Nama halaqah wajib diisi" });
     }
     const halaqahId = "hlq_" + Math.random().toString(36).substring(2, 9) + Date.now().toString(36);
-    run2(
+    run(
       `INSERT INTO halaqah (id, name, teacher_id, schedule, location, academic_year, status, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now', 'localtime'))`,
       [halaqahId, name.trim(), teacherId || null, schedule || "Ba'da Subuh", location || "Masjid", academicYear, status]
@@ -1796,7 +1949,7 @@ router4.put("/:id", async (req, res) => {
     const updatedLocation = location !== void 0 ? location : oldHalaqah.location;
     const updatedAcademicYear = academicYear || oldHalaqah.academic_year;
     const updatedStatus = status || oldHalaqah.status;
-    run2(
+    run(
       `UPDATE halaqah
        SET name = ?, teacher_id = ?, schedule = ?, location = ?, academic_year = ?, status = ?
        WHERE id = ?`,
@@ -1824,11 +1977,11 @@ router4.delete("/:id", async (req, res) => {
     if (!halaqah) {
       return res.json({ message: "Halaqah sudah tidak ada atau telah dihapus" });
     }
-    run2("UPDATE students SET halaqah_id = NULL WHERE halaqah_id = ?", [id]);
-    run2("UPDATE violation_records SET halaqah_id = NULL WHERE halaqah_id = ?", [id]);
-    run2("UPDATE positive_records SET halaqah_id = NULL WHERE halaqah_id = ?", [id]);
-    run2("DELETE FROM student_halaqah_history WHERE halaqah_id = ?", [id]);
-    run2("DELETE FROM halaqah WHERE id = ?", [id]);
+    run("UPDATE students SET halaqah_id = NULL WHERE halaqah_id = ?", [id]);
+    run("UPDATE violation_records SET halaqah_id = NULL WHERE halaqah_id = ?", [id]);
+    run("UPDATE positive_records SET halaqah_id = NULL WHERE halaqah_id = ?", [id]);
+    run("DELETE FROM student_halaqah_history WHERE halaqah_id = ?", [id]);
+    run("DELETE FROM halaqah WHERE id = ?", [id]);
     addTombstone(id, "halaqah");
     logAudit({
       userName: actorName,
@@ -1851,12 +2004,12 @@ router4.post("/transfer", async (req, res) => {
     }
     const student = get("SELECT * FROM students WHERE id = ?", [studentId]);
     if (!student) return res.status(404).json({ error: "Santri tidak ditemukan" });
-    run2("UPDATE students SET halaqah_id = ? WHERE id = ?", [toHalaqahId, studentId]);
+    run("UPDATE students SET halaqah_id = ? WHERE id = ?", [toHalaqahId, studentId]);
     const histId = "hist_" + Math.random().toString(36).substring(2, 8);
-    run2(
+    run(
       `INSERT INTO student_halaqah_history (id, student_id, halaqah_id, teacher_id, academic_year, class, start_date)
-       VALUES (?, ?, ?, ?, ?, ?, date('now', 'localtime'))`,
-      [histId, studentId, toHalaqahId, toTeacherId || null, student.academic_year || "2025/2026", student.class]
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [histId, studentId, toHalaqahId, toTeacherId || null, student.academic_year || "2025/2026", student.class, getWibDateString()]
     );
     logAudit({
       userName: actorName,
@@ -1899,14 +2052,21 @@ router4.get("/:id/students", (req, res) => {
     const { id } = req.params;
     const students = query(`
       SELECT s.*,
-             COALESCE(SUM(CASE WHEN vr.status = 'active' THEN vr.points_snapshot ELSE 0 END), 0) as total_points
+             COALESCE(SUM(CASE WHEN vr.status = 'active' AND vr.division = 'tahfizh' THEN vr.points_snapshot ELSE 0 END), 0) as gross_tahfizh_points,
+             COALESCE(SUM(CASE WHEN vr.status = 'active' AND vr.division = 'kesantrian' THEN vr.points_snapshot ELSE 0 END), 0) as gross_kesantrian_points,
+             COALESCE(SUM(CASE WHEN vr.status = 'active' AND vr.division = 'akademik' THEN vr.points_snapshot ELSE 0 END), 0) as gross_akademik_points
       FROM students s
       LEFT JOIN violation_records vr ON vr.student_id = s.id
       WHERE s.halaqah_id = ? AND s.status = 'active'
       GROUP BY s.id
       ORDER BY s.name ASC
     `, [id]);
-    return res.json(students);
+    const deductionsMap = getPositiveDeductionsMap();
+    const enriched = students.map((s) => ({
+      ...s,
+      ...computeNetPointsFromRow(s, deductionsMap.get(s.id))
+    }));
+    return res.json(enriched);
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
@@ -1916,28 +2076,6 @@ var halaqah_default = router4;
 // server/src/routes/students.ts
 import { Router as Router5 } from "express";
 var router5 = Router5();
-function getStatusForPoints(points, thresholds) {
-  for (const th of thresholds) {
-    if (points >= th.minimum_points && points <= th.maximum_points) {
-      return {
-        statusName: th.status_name,
-        badgeColor: th.badge_color,
-        description: th.description
-      };
-    }
-  }
-  if (thresholds.length > 0) {
-    const highest = thresholds[thresholds.length - 1];
-    if (points >= highest.minimum_points) {
-      return {
-        statusName: highest.status_name,
-        badgeColor: highest.badge_color,
-        description: highest.description
-      };
-    }
-  }
-  return { statusName: "AMAN", badgeColor: "emerald", description: "Kondisi baik" };
-}
 router5.get("/", (req, res) => {
   try {
     const thresholds = query("SELECT * FROM point_thresholds ORDER BY sort_order ASC");
@@ -1960,57 +2098,13 @@ router5.get("/", (req, res) => {
       GROUP BY s.id
       ORDER BY s.name ASC
     `);
-    const deductionsList = query(`
-      SELECT student_id,
-             COALESCE(SUM(points_deducted), 0) as total_deducted,
-             COALESCE(SUM(CASE WHEN division = 'tahfizh' THEN points_deducted ELSE 0 END), 0) as tahfizh_deducted,
-             COALESCE(SUM(CASE WHEN division = 'kesantrian' THEN points_deducted ELSE 0 END), 0) as kesantrian_deducted,
-             COALESCE(SUM(CASE WHEN division = 'akademik' THEN points_deducted ELSE 0 END), 0) as akademik_deducted,
-             COALESCE(SUM(CASE WHEN division = 'tahfizh' THEN 1 ELSE 0 END), 0) as tahfizh_positive_count,
-             COALESCE(SUM(CASE WHEN division = 'kesantrian' THEN 1 ELSE 0 END), 0) as kesantrian_positive_count,
-             COALESCE(SUM(CASE WHEN division = 'akademik' THEN 1 ELSE 0 END), 0) as akademik_positive_count,
-             COUNT(*) as positive_count
-      FROM positive_records
-      WHERE status = 'active'
-      GROUP BY student_id
-    `);
-    const deductionsMap = /* @__PURE__ */ new Map();
-    for (const d of deductionsList) {
-      deductionsMap.set(d.student_id, d);
-    }
+    const deductionsMap = getPositiveDeductionsMap();
     const enriched = students.map((s) => {
-      const grossTahfizh = Number(s.gross_tahfizh_points || 0);
-      const grossKesantrian = Number(s.gross_kesantrian_points || 0);
-      const grossAkademik = Number(s.gross_akademik_points || 0);
-      const dInfo = deductionsMap.get(s.id) || {};
-      const deductedTahfizh = Number(dInfo.tahfizh_deducted || 0);
-      const deductedKesantrian = Number(dInfo.kesantrian_deducted || 0);
-      const deductedAkademik = Number(dInfo.akademik_deducted || 0);
-      const totalDeductions = Number(dInfo.total_deducted || 0);
-      const positiveCount = Number(dInfo.positive_count || 0);
-      const netTahfizh = Math.max(0, grossTahfizh - deductedTahfizh);
-      const netKesantrian = Math.max(0, grossKesantrian - deductedKesantrian);
-      const netAkademik = Math.max(0, grossAkademik - deductedAkademik);
-      const totalNetPts = netTahfizh + netKesantrian + netAkademik;
-      const st = getStatusForPoints(totalNetPts, thresholds);
+      const points = computeNetPointsFromRow(s, deductionsMap.get(s.id));
+      const st = getThresholdStatusForPoints(points.total_points, thresholds);
       return {
         ...s,
-        total_points: totalNetPts,
-        tahfizh_points: netTahfizh,
-        kesantrian_points: netKesantrian,
-        akademik_points: netAkademik,
-        gross_total_points: grossTahfizh + grossKesantrian + grossAkademik,
-        gross_tahfizh_points: grossTahfizh,
-        gross_kesantrian_points: grossKesantrian,
-        gross_akademik_points: grossAkademik,
-        tahfizh_deductions: deductedTahfizh,
-        kesantrian_deductions: deductedKesantrian,
-        akademik_deductions: deductedAkademik,
-        tahfizh_positive_count: Number(dInfo.tahfizh_positive_count || 0),
-        kesantrian_positive_count: Number(dInfo.kesantrian_positive_count || 0),
-        akademik_positive_count: Number(dInfo.akademik_positive_count || 0),
-        total_deductions: totalDeductions,
-        positive_count: positiveCount,
+        ...points,
         status_info: st
       };
     });
@@ -2065,7 +2159,7 @@ router5.get("/portal/:nis", (req, res) => {
     const netKesantrian = Math.max(0, grossKesantrian - deductedKesantrian);
     const netAkademik = Math.max(0, grossAkademik - deductedAkademik);
     const totalNetPoints = netTahfizh + netKesantrian + netAkademik;
-    const statusInfo = getStatusForPoints(totalNetPoints, thresholds);
+    const statusInfo = getThresholdStatusForPoints(totalNetPoints, thresholds);
     const settings = get("SELECT * FROM school_settings LIMIT 1") || null;
     return res.json({
       student: {
@@ -2132,7 +2226,7 @@ router5.get("/:id", (req, res) => {
     const netKesantrian = Math.max(0, grossKesantrian - deductedKesantrian);
     const netAkademik = Math.max(0, grossAkademik - deductedAkademik);
     const totalNetPoints = netTahfizh + netKesantrian + netAkademik;
-    const statusInfo = getStatusForPoints(totalNetPoints, thresholds);
+    const statusInfo = getThresholdStatusForPoints(totalNetPoints, thresholds);
     const history = query(`
       SELECT sh.*, h.name as halaqah_name, t.name as teacher_name
       FROM student_halaqah_history sh
@@ -2187,17 +2281,17 @@ router5.post("/", async (req, res) => {
       return res.status(400).json({ error: `Santri dengan NIS ${cleanNIS} sudah terdaftar` });
     }
     const studentId = "std_" + Math.random().toString(36).substring(2, 9) + Date.now().toString(36);
-    run2(
+    run(
       `INSERT INTO students (id, student_number, name, class, gender, halaqah_id, academic_year, status, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now', 'localtime'))`,
       [studentId, cleanNIS, name.trim(), studentClass.trim(), gender, halaqahId || null, academicYear, status]
     );
     if (halaqahId) {
       const hInfo = get("SELECT teacher_id FROM halaqah WHERE id = ?", [halaqahId]);
-      run2(
+      run(
         `INSERT INTO student_halaqah_history (id, student_id, halaqah_id, teacher_id, academic_year, class, start_date)
-         VALUES (?, ?, ?, ?, ?, ?, date('now', 'localtime'))`,
-        ["hist_" + studentId, studentId, halaqahId, hInfo?.teacher_id || null, academicYear, studentClass.trim()]
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        ["hist_" + studentId, studentId, halaqahId, hInfo?.teacher_id || null, academicYear, studentClass.trim(), getWibDateString()]
       );
     }
     logAudit({
@@ -2239,7 +2333,7 @@ router5.put("/:id", async (req, res) => {
     const updatedHalaqahId = halaqahId !== void 0 ? halaqahId : old.halaqah_id;
     const updatedYear = academicYear || old.academic_year;
     const updatedStatus = status || old.status;
-    run2(
+    run(
       `UPDATE students
        SET student_number = ?, name = ?, class = ?, gender = ?, halaqah_id = ?, academic_year = ?, status = ?
        WHERE id = ?`,
@@ -2248,10 +2342,10 @@ router5.put("/:id", async (req, res) => {
     if (updatedHalaqahId && updatedHalaqahId !== old.halaqah_id) {
       const hInfo = get("SELECT teacher_id FROM halaqah WHERE id = ?", [updatedHalaqahId]);
       const histId = "hist_" + Math.random().toString(36).substring(2, 8);
-      run2(
+      run(
         `INSERT INTO student_halaqah_history (id, student_id, halaqah_id, teacher_id, academic_year, class, start_date)
-         VALUES (?, ?, ?, ?, ?, ?, date('now', 'localtime'))`,
-        [histId, id, updatedHalaqahId, hInfo?.teacher_id || null, updatedYear, updatedClass]
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [histId, id, updatedHalaqahId, hInfo?.teacher_id || null, updatedYear, updatedClass, getWibDateString()]
       );
     }
     logAudit({
@@ -2277,12 +2371,11 @@ router5.delete("/:id", async (req, res) => {
       return res.json({ success: true, message: "Santri sudah tidak ada atau telah dihapus" });
     }
     const targetId = student.id;
-    run2("DELETE FROM student_halaqah_history WHERE student_id = ?", [targetId]);
-    run2("DELETE FROM violation_records WHERE student_id = ?", [targetId]);
-    run2("DELETE FROM positive_records WHERE student_id = ?", [targetId]);
-    run2("DELETE FROM students WHERE id = ?", [targetId]);
+    run("DELETE FROM student_halaqah_history WHERE student_id = ?", [targetId]);
+    run("DELETE FROM violation_records WHERE student_id = ?", [targetId]);
+    run("DELETE FROM positive_records WHERE student_id = ?", [targetId]);
+    run("DELETE FROM students WHERE id = ?", [targetId]);
     addTombstone(targetId, "student");
-    await persistDb();
     logAudit({
       userName: actorName,
       action: "DELETE_STUDENT",
@@ -2290,6 +2383,7 @@ router5.delete("/:id", async (req, res) => {
       recordId: targetId,
       oldData: student
     });
+    await persistDb();
     console.log(`[DELETE_STUDENT] Santri ${student.name} (${targetId}) dan seluruh histori berhasil dihapus permanen oleh ${actorName}.`);
     return res.json({ success: true, message: "Santri beserta histori berhasil dihapus secara permanen" });
   } catch (err) {
@@ -2311,10 +2405,10 @@ router5.post("/bulk-delete", async (req, res) => {
         skipped.push(id);
         continue;
       }
-      run2("DELETE FROM student_halaqah_history WHERE student_id = ?", [student.id]);
-      run2("DELETE FROM violation_records WHERE student_id = ?", [student.id]);
-      run2("DELETE FROM positive_records WHERE student_id = ?", [student.id]);
-      run2("DELETE FROM students WHERE id = ?", [student.id]);
+      run("DELETE FROM student_halaqah_history WHERE student_id = ?", [student.id]);
+      run("DELETE FROM violation_records WHERE student_id = ?", [student.id]);
+      run("DELETE FROM positive_records WHERE student_id = ?", [student.id]);
+      run("DELETE FROM students WHERE id = ?", [student.id]);
       addTombstone(student.id, "student");
       logAudit({
         userName: actorName,
@@ -2389,7 +2483,7 @@ router5.post("/import", async (req, res) => {
           teacherId = matched.teacher_id;
         } else {
           const newHalaqahId = "hlq_" + Math.random().toString(36).substring(2, 8);
-          run2(
+          run(
             `INSERT INTO halaqah (id, name, teacher_id, schedule, location, academic_year, status)
              VALUES (?, ?, NULL, "Ba'da Subuh", 'Masjid', ?, 'active')`,
             [newHalaqahId, halaqahName, academicYear]
@@ -2400,16 +2494,16 @@ router5.post("/import", async (req, res) => {
         }
       }
       const studentId = "std_" + Math.random().toString(36).substring(2, 9) + Date.now().toString(36);
-      run2(
+      run(
         `INSERT INTO students (id, student_number, name, class, gender, halaqah_id, academic_year, status, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, 'active', datetime('now', 'localtime'))`,
         [studentId, nis, name, studentClass, gender, halaqahId, academicYear]
       );
       if (halaqahId) {
-        run2(
+        run(
           `INSERT INTO student_halaqah_history (id, student_id, halaqah_id, teacher_id, academic_year, class, start_date)
-           VALUES (?, ?, ?, ?, ?, ?, date('now', 'localtime'))`,
-          ["hist_" + studentId, studentId, halaqahId, teacherId, academicYear, studentClass]
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          ["hist_" + studentId, studentId, halaqahId, teacherId, academicYear, studentClass, getWibDateString()]
         );
       }
       existingNISs.add(nis);
@@ -2470,7 +2564,7 @@ router6.post("/", async (req, res) => {
     let cleanCode = code ? code.trim().toUpperCase() : "";
     if (!cleanCode) {
       const prefix = cleanDivision === "kesantrian" ? "KS" : cleanDivision === "akademik" ? "AK" : "P";
-      const last = get(`SELECT code FROM violations WHERE code LIKE "${prefix}%" ORDER BY code DESC LIMIT 1`);
+      const last = get("SELECT code FROM violations WHERE code LIKE ? ORDER BY code DESC LIMIT 1", [`${prefix}%`]);
       if (last && last.code.startsWith(prefix)) {
         const numPart = parseInt(last.code.replace(prefix, ""), 10);
         if (!isNaN(numPart)) {
@@ -2487,12 +2581,11 @@ router6.post("/", async (req, res) => {
       return res.status(400).json({ error: `Kode pelanggaran ${cleanCode} sudah ada` });
     }
     const violationId = "v_" + Math.random().toString(36).substring(2, 9) + Date.now().toString(36);
-    run2(
+    run(
       `INSERT INTO violations (id, code, name, division, category, description, default_points, status, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now', 'localtime'))`,
       [violationId, cleanCode, name.trim(), cleanDivision, category, description || "", parseInt(defaultPoints, 10), status]
     );
-    await persistDb();
     logAudit({
       userName: actorName,
       action: "CREATE_MASTER_VIOLATION",
@@ -2500,6 +2593,7 @@ router6.post("/", async (req, res) => {
       recordId: violationId,
       newData: { code: cleanCode, name, division: cleanDivision, category, defaultPoints, description }
     });
+    await persistDb();
     return res.status(201).json({ message: "Master pelanggaran berhasil ditambahkan", violationId });
   } catch (err) {
     return res.status(500).json({ error: err.message });
@@ -2525,13 +2619,12 @@ router6.put("/:id", async (req, res) => {
     const updatedDesc = description !== void 0 ? description : old.description;
     const updatedStatus = status || old.status;
     const updatedDivision = division || old.division || "tahfizh";
-    run2(
+    run(
       `UPDATE violations
        SET code = ?, name = ?, division = ?, category = ?, default_points = ?, description = ?, status = ?
        WHERE id = ?`,
       [cleanCode, updatedName, updatedDivision, updatedCategory, updatedPoints, updatedDesc, updatedStatus, id]
     );
-    await persistDb();
     logAudit({
       userName: actorName,
       action: "UPDATE_MASTER_VIOLATION",
@@ -2540,6 +2633,7 @@ router6.put("/:id", async (req, res) => {
       oldData: old,
       newData: { code: cleanCode, name: updatedName, division: updatedDivision, category: updatedCategory, default_points: updatedPoints, status: updatedStatus }
     });
+    await persistDb();
     return res.json({
       message: "Master pelanggaran berhasil diperbarui. Catatan historis sebelumnya tetap aman dan tidak terpengaruh."
     });
@@ -2558,8 +2652,8 @@ router6.post("/bulk-delete", async (req, res) => {
       addTombstone(id, "violation");
       const violation = get("SELECT * FROM violations WHERE id = ?", [id]);
       if (!violation) continue;
-      run2("UPDATE violation_records SET violation_id = NULL WHERE violation_id = ?", [id]);
-      run2("DELETE FROM violations WHERE id = ?", [id]);
+      run("UPDATE violation_records SET violation_id = NULL WHERE violation_id = ?", [id]);
+      run("DELETE FROM violations WHERE id = ?", [id]);
       logAudit({
         userName: actorName,
         action: "BULK_DELETE_MASTER_VIOLATION",
@@ -2590,9 +2684,8 @@ router6.delete("/:id", async (req, res) => {
       await persistDb();
       return res.json({ message: "Pelanggaran sudah tidak ada atau telah dihapus" });
     }
-    run2("UPDATE violation_records SET violation_id = NULL WHERE violation_id = ?", [id]);
-    run2("DELETE FROM violations WHERE id = ?", [id]);
-    await persistDb();
+    run("UPDATE violation_records SET violation_id = NULL WHERE violation_id = ?", [id]);
+    run("DELETE FROM violations WHERE id = ?", [id]);
     logAudit({
       userName: actorName,
       action: "DELETE_MASTER_VIOLATION",
@@ -2600,6 +2693,7 @@ router6.delete("/:id", async (req, res) => {
       recordId: id,
       oldData: violation
     });
+    await persistDb();
     return res.json({ message: "Master pelanggaran berhasil dihapus" });
   } catch (err) {
     return res.status(500).json({ error: err.message });
@@ -2609,48 +2703,6 @@ var violations_default = router6;
 
 // server/src/routes/records.ts
 import { Router as Router7 } from "express";
-
-// server/src/utils/dateHelper.ts
-function getWibDateParts(date = /* @__PURE__ */ new Date()) {
-  const wibMs = date.getTime() + 7 * 60 * 60 * 1e3;
-  const wib = new Date(wibMs);
-  const year = wib.getUTCFullYear();
-  const month = wib.getUTCMonth() + 1;
-  const day = wib.getUTCDate();
-  const hour = wib.getUTCHours();
-  const minute = wib.getUTCMinutes();
-  const dayOfWeek = wib.getUTCDay();
-  const dateStr = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-  const timeStr = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
-  return { year, month, day, hour, minute, dateStr, timeStr, dayOfWeek };
-}
-function getWibDateString(date = /* @__PURE__ */ new Date()) {
-  return getWibDateParts(date).dateStr;
-}
-function getWibTimeString(date = /* @__PURE__ */ new Date()) {
-  return getWibDateParts(date).timeStr;
-}
-function addDaysToDateString(dateStr, offsetDays) {
-  const [y, m, d] = dateStr.split("-").map((n) => parseInt(n, 10));
-  const dt = new Date(Date.UTC(y, m - 1, d + offsetDays));
-  const ry = dt.getUTCFullYear();
-  const rm = String(dt.getUTCMonth() + 1).padStart(2, "0");
-  const rd = String(dt.getUTCDate()).padStart(2, "0");
-  return `${ry}-${rm}-${rd}`;
-}
-function getLastNMonthsWib(count, referenceDate = /* @__PURE__ */ new Date()) {
-  const { year, month } = getWibDateParts(referenceDate);
-  const result = [];
-  for (let i = count - 1; i >= 0; i--) {
-    const dt = new Date(Date.UTC(year, month - 1 - i, 1));
-    const ry = dt.getUTCFullYear();
-    const rm = String(dt.getUTCMonth() + 1).padStart(2, "0");
-    result.push(`${ry}-${rm}`);
-  }
-  return result;
-}
-
-// server/src/routes/records.ts
 var router7 = Router7();
 router7.get("/", (req, res) => {
   try {
@@ -2787,7 +2839,7 @@ router7.post("/", async (req, res) => {
     }
     let student = get("SELECT * FROM students WHERE id = ?", [studentId]);
     if (!student && studentName) {
-      run2(
+      run(
         `INSERT OR IGNORE INTO students (id, student_number, name, class, gender, academic_year, status)
          VALUES (?, ?, ?, ?, 'L', '2025/2026', 'active')`,
         [studentId, studentNis || studentId, studentName, studentClass || "-"]
@@ -2803,10 +2855,11 @@ router7.post("/", async (req, res) => {
     if (actualViolationId) {
       let violation = get("SELECT * FROM violations WHERE id = ?", [actualViolationId]);
       if (!violation && violationName) {
-        run2(
+        const custSuffix = Math.random().toString(36).substring(2, 6).toUpperCase();
+        run(
           `INSERT OR IGNORE INTO violations (id, code, name, division, category, description, default_points, status)
            VALUES (?, ?, ?, ?, 'Kedisiplinan', '', ?, 'active')`,
-          [actualViolationId, "CUST_" + String(actualViolationId).substring(0, 5), violationName, division || "tahfizh", Number(points || 5)]
+          [actualViolationId, `CUST_${custSuffix}_${String(actualViolationId).substring(0, 4)}`, violationName, division || "tahfizh", Number(points || 5)]
         );
         violation = get("SELECT * FROM violations WHERE id = ?", [actualViolationId]);
       }
@@ -2872,7 +2925,7 @@ router7.post("/", async (req, res) => {
     const finalDate = date || getWibDateString(today);
     const finalTime = time || getWibTimeString(today);
     const recordId = "rec_" + Math.random().toString(36).substring(2, 9) + Date.now().toString(36);
-    run2(
+    run(
       `INSERT INTO violation_records (
         id, student_id, division, halaqah_id, teacher_id, violation_id,
         violation_name_snapshot, points_snapshot, halaqah_name_snapshot,
@@ -2904,18 +2957,11 @@ router7.post("/", async (req, res) => {
         createdBy
       ]
     );
-    const totalPointsRow = get(`
-      SELECT COALESCE(SUM(points_snapshot), 0) as total,
-             COALESCE(SUM(CASE WHEN division = 'tahfizh' THEN points_snapshot ELSE 0 END), 0) as tahfizh_points,
-             COALESCE(SUM(CASE WHEN division = 'kesantrian' THEN points_snapshot ELSE 0 END), 0) as kesantrian_points,
-             COALESCE(SUM(CASE WHEN division = 'akademik' THEN points_snapshot ELSE 0 END), 0) as akademik_points
-      FROM violation_records
-      WHERE student_id = ? AND status = 'active'
-    `, [student.id]);
-    const newTotalPoints = Number(totalPointsRow?.total || 0);
-    const tahfizhPoints = Number(totalPointsRow?.tahfizh_points || 0);
-    const kesantrianPoints = Number(totalPointsRow?.kesantrian_points || 0);
-    const akademikPoints = Number(totalPointsRow?.akademik_points || 0);
+    const pointsSummary = getStudentPointsSummary(student.id);
+    const newTotalPoints = pointsSummary.total_points;
+    const tahfizhPoints = pointsSummary.tahfizh_points;
+    const kesantrianPoints = pointsSummary.kesantrian_points;
+    const akademikPoints = pointsSummary.akademik_points;
     logAudit({
       userName: createdBy,
       action: "RECORD_VIOLATION",
@@ -2959,13 +3005,12 @@ router7.put("/:id/cancel", async (req, res) => {
     if (record.status === "cancelled") {
       return res.status(400).json({ error: "Catatan pelanggaran ini sudah dibatalkan sebelumnya" });
     }
-    run2(
+    run(
       `UPDATE violation_records
        SET status = 'cancelled', cancelled_at = datetime('now', 'localtime'), cancelled_by = ?, cancellation_reason = ?
        WHERE id = ?`,
       [actorName, cancellationReason || "Dibatalkan oleh pengawas", id]
     );
-    await persistDb();
     logAudit({
       userName: actorName,
       action: "CANCEL_VIOLATION_RECORD",
@@ -2974,6 +3019,7 @@ router7.put("/:id/cancel", async (req, res) => {
       oldData: { status: "active", points: record.points_snapshot },
       newData: { status: "cancelled", reason: cancellationReason }
     });
+    await persistDb();
     return res.json({ success: true, message: "Catatan pelanggaran berhasil dibatalkan. Total poin santri telah diperbarui otomatis." });
   } catch (err) {
     return res.status(500).json({ error: err.message });
@@ -2987,9 +3033,8 @@ router7.delete("/:id", async (req, res) => {
     if (!record) {
       return res.json({ success: true, message: "Catatan pelanggaran sudah tidak ada atau telah dihapus" });
     }
-    run2("DELETE FROM violation_records WHERE id = ?", [id]);
+    run("DELETE FROM violation_records WHERE id = ?", [id]);
     addTombstone(id, "record");
-    await persistDb();
     logAudit({
       userName: actorName,
       action: "HARD_DELETE_VIOLATION_RECORD",
@@ -2997,6 +3042,7 @@ router7.delete("/:id", async (req, res) => {
       recordId: id,
       oldData: record
     });
+    await persistDb();
     return res.json({ success: true, message: "Catatan pelanggaran berhasil dihapus permanen" });
   } catch (err) {
     return res.status(500).json({ error: err.message });
@@ -3016,7 +3062,7 @@ router7.post("/bulk-delete", async (req, res) => {
         skipped.push(id);
         continue;
       }
-      run2("DELETE FROM violation_records WHERE id = ?", [id]);
+      run("DELETE FROM violation_records WHERE id = ?", [id]);
       addTombstone(id, "record");
       logAudit({
         userName: actorName,
@@ -3043,8 +3089,10 @@ router7.get("/stats", (req, res) => {
     const { division } = req.query;
     const today = getWibDateString();
     const currentMonth = today.substring(0, 7);
-    const hasDivisionFilter = division && division !== "all";
-    const divisionFilterSql = hasDivisionFilter ? `AND vr.division = '${division}'` : "";
+    const validDivision = division === "tahfizh" || division === "kesantrian" || division === "akademik" ? division : null;
+    const hasDivisionFilter = Boolean(validDivision);
+    const divisionFilterSql = validDivision ? `AND vr.division = '${validDivision}'` : "";
+    const positiveDivisionFilterSql = validDivision ? `AND pr.division = '${validDivision}'` : "";
     const totalStudents = get('SELECT COUNT(*) as count FROM students WHERE status = "active"')?.count || 0;
     const totalTeachers = get('SELECT COUNT(*) as count FROM teachers WHERE status = "active"')?.count || 0;
     const totalHalaqah = get('SELECT COUNT(*) as count FROM halaqah WHERE status = "active"')?.count || 0;
@@ -3058,8 +3106,8 @@ router7.get("/stats", (req, res) => {
     const akademikTotalPoints = get('SELECT COALESCE(SUM(vr.points_snapshot), 0) as total FROM violation_records vr JOIN students s ON s.id = vr.student_id AND s.status = "active" WHERE vr.status = "active" AND vr.division = "akademik"')?.total || 0;
     const todayCount = get(`SELECT COUNT(*) as count FROM violation_records vr JOIN students s ON s.id = vr.student_id AND s.status = "active" WHERE vr.date = ? AND vr.status = "active" ${divisionFilterSql}`, [today])?.count || 0;
     const monthCount = get(`SELECT COUNT(*) as count FROM violation_records vr JOIN students s ON s.id = vr.student_id AND s.status = "active" WHERE vr.date LIKE ? AND vr.status = "active" ${divisionFilterSql}`, [`${currentMonth}%`])?.count || 0;
-    const totalPositiveRecords = get(`SELECT COUNT(*) as count FROM positive_records pr JOIN students s ON s.id = pr.student_id AND s.status = "active" WHERE pr.status = "active" ${hasDivisionFilter ? `AND pr.division = '${division}'` : ""}`)?.count || 0;
-    const totalPointsDeducted = get(`SELECT COALESCE(SUM(pr.points_deducted), 0) as total FROM positive_records pr JOIN students s ON s.id = pr.student_id AND s.status = "active" WHERE pr.status = "active" ${hasDivisionFilter ? `AND pr.division = '${division}'` : ""}`)?.total || 0;
+    const totalPositiveRecords = get(`SELECT COUNT(*) as count FROM positive_records pr JOIN students s ON s.id = pr.student_id AND s.status = "active" WHERE pr.status = "active" ${positiveDivisionFilterSql}`)?.count || 0;
+    const totalPointsDeducted = get(`SELECT COALESCE(SUM(pr.points_deducted), 0) as total FROM positive_records pr JOIN students s ON s.id = pr.student_id AND s.status = "active" WHERE pr.status = "active" ${positiveDivisionFilterSql}`)?.total || 0;
     const tahfizhDeductedPoints = get('SELECT COALESCE(SUM(pr.points_deducted), 0) as total FROM positive_records pr JOIN students s ON s.id = pr.student_id AND s.status = "active" WHERE pr.status = "active" AND pr.division = "tahfizh"')?.total || 0;
     const kesantrianDeductedPoints = get('SELECT COALESCE(SUM(pr.points_deducted), 0) as total FROM positive_records pr JOIN students s ON s.id = pr.student_id AND s.status = "active" WHERE pr.status = "active" AND pr.division = "kesantrian"')?.total || 0;
     const akademikDeductedPoints = get('SELECT COALESCE(SUM(pr.points_deducted), 0) as total FROM positive_records pr JOIN students s ON s.id = pr.student_id AND s.status = "active" WHERE pr.status = "active" AND pr.division = "akademik"')?.total || 0;
@@ -3089,7 +3137,7 @@ router7.get("/stats", (req, res) => {
       LEFT JOIN halaqah h ON h.id = s.halaqah_id
       JOIN violation_records vr ON vr.student_id = s.id AND vr.status = 'active'
       WHERE s.status = 'active'
-      ${hasDivisionFilter ? `AND vr.division = '${division}'` : ""}
+      ${divisionFilterSql}
       GROUP BY s.id
     `);
     const enrichedStudents = rawStudentPoints.map((s) => {
@@ -3103,7 +3151,7 @@ router7.get("/stats", (req, res) => {
       const netTahfizh = Math.max(0, grossTahfizh - deductedTahfizh);
       const netKesantrian = Math.max(0, grossKesantrian - deductedKesantrian);
       const netAkademik = Math.max(0, grossAkademik - deductedAkademik);
-      const netTotal = hasDivisionFilter ? division === "tahfizh" ? netTahfizh : division === "kesantrian" ? netKesantrian : netAkademik : netTahfizh + netKesantrian + netAkademik;
+      const netTotal = validDivision ? validDivision === "tahfizh" ? netTahfizh : validDivision === "kesantrian" ? netKesantrian : netAkademik : netTahfizh + netKesantrian + netAkademik;
       return {
         id: s.id,
         name: s.name,
@@ -3169,7 +3217,7 @@ router7.get("/stats", (req, res) => {
              COALESCE(SUM(pr.points_deducted), 0) as points
       FROM positive_records pr
       JOIN students s ON s.id = pr.student_id AND s.status = 'active'
-      WHERE pr.status = 'active' AND pr.date >= ? AND pr.date <= ? ${hasDivisionFilter ? `AND pr.division = '${division}'` : ""}
+      WHERE pr.status = 'active' AND pr.date >= ? AND pr.date <= ? ${positiveDivisionFilterSql}
       GROUP BY pr.date, pr.division
     `, [weekStartDate, weekEndDate]);
     const weeklyTrend = [];
@@ -3213,7 +3261,7 @@ router7.get("/stats", (req, res) => {
              COALESCE(SUM(pr.points_deducted), 0) as points
       FROM positive_records pr
       JOIN students s ON s.id = pr.student_id AND s.status = 'active'
-      WHERE pr.status = 'active' AND pr.date LIKE ? ${hasDivisionFilter ? `AND pr.division = '${division}'` : ""}
+      WHERE pr.status = 'active' AND pr.date LIKE ? ${positiveDivisionFilterSql}
       GROUP BY pr.date, pr.division
     `, [`${monthYearStr}%`]);
     const year = wibToday.year;
@@ -3297,7 +3345,7 @@ router7.get("/stats", (req, res) => {
              COALESCE(SUM(pr.points_deducted), 0) as points
       FROM positive_records pr
       JOIN students s ON s.id = pr.student_id AND s.status = 'active'
-      WHERE pr.status = 'active' ${hasDivisionFilter ? `AND pr.division = '${division}'` : ""}
+      WHERE pr.status = 'active' ${positiveDivisionFilterSql}
       GROUP BY month
     `);
     const last6Months = getLastNMonthsWib(6, now);
@@ -3384,7 +3432,7 @@ router8.get("/", async (req, res) => {
         signer_2_name: "",
         signature_city: "Bogor"
       };
-      run2(
+      run(
         `INSERT OR IGNORE INTO school_settings (id, app_name, school_name, address, phone, email, logo_url, kop_surat_text, current_academic_year, signer_1_title, signer_1_name, signer_2_title, signer_2_name, signature_city)
          VALUES ('settings_default', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
@@ -3415,7 +3463,7 @@ router8.get("/", async (req, res) => {
         { id: "th_5", min: 100, max: 999, name: "TINDAKAN LANJUT", color: "red", desc: "Sidang Dewan Asatidz dan evaluasi kelanjutan kepesertaan halaqah.", order: 5 }
       ];
       for (const th of defaultThresholds) {
-        run2(
+        run(
           `INSERT OR IGNORE INTO point_thresholds (id, minimum_points, maximum_points, status_name, badge_color, description, sort_order)
            VALUES (?, ?, ?, ?, ?, ?, ?)`,
           [th.id, th.min, th.max, th.name, th.color, th.desc, th.order]
@@ -3487,7 +3535,7 @@ router8.put("/school", async (req, res) => {
     const updatedAkademik1Name = signerAkademik1Name !== void 0 ? signerAkademik1Name.trim() : old?.signer_akademik_1_name || "";
     const updatedAkademik2Title = signerAkademik2Title !== void 0 ? signerAkademik2Title.trim() : old?.signer_akademik_2_title || "Wali Kelas / Guru Pengajar";
     const updatedAkademik2Name = signerAkademik2Name !== void 0 ? signerAkademik2Name.trim() : old?.signer_akademik_2_name || "";
-    run2(
+    run(
       `INSERT OR REPLACE INTO school_settings (
         id, app_name, school_name, address, phone, email, logo_url, kop_surat_text, current_academic_year, signature_city,
         signer_tahfizh_1_title, signer_tahfizh_1_name, signer_tahfizh_2_title, signer_tahfizh_2_name,
@@ -3562,11 +3610,11 @@ router8.put("/thresholds", async (req, res) => {
       return res.status(400).json({ error: "Data batas poin tidak valid" });
     }
     const oldThresholds = query("SELECT * FROM point_thresholds");
-    run2("DELETE FROM point_thresholds");
+    run("DELETE FROM point_thresholds");
     for (let i = 0; i < thresholds.length; i++) {
       const th = thresholds[i];
       const id = th.id || "th_" + (i + 1);
-      run2(
+      run(
         `INSERT INTO point_thresholds (id, minimum_points, maximum_points, status_name, badge_color, description, sort_order)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
         [
@@ -3671,7 +3719,7 @@ router10.post("/", async (req, res) => {
       return res.status(400).json({ error: "Poin pengurangan harus berupa angka positif (> 0)" });
     }
     const actionId = "act_" + Math.random().toString(36).substring(2, 9) + Date.now().toString(36);
-    run2(
+    run(
       `INSERT INTO positive_actions (id, code, name, division, category, description, default_points_deduction, status)
        VALUES (?, ?, ?, ?, ?, ?, ?, 'active')`,
       [actionId, cleanCode, name.trim(), division, category, description || "", points]
@@ -3709,7 +3757,7 @@ router10.put("/:id", async (req, res) => {
     const updatedName = name ? name.trim() : oldAction.name;
     const updatedDesc = description !== void 0 ? description : oldAction.description;
     const updatedStatus = status || oldAction.status;
-    run2(
+    run(
       `UPDATE positive_actions
        SET code = ?, name = ?, division = ?, category = ?, description = ?, default_points_deduction = ?, status = ?
        WHERE id = ?`,
@@ -3741,15 +3789,12 @@ router10.delete("/:id", async (req, res) => {
     }
     const usageCount = query("SELECT COUNT(*) as count FROM positive_records WHERE action_id = ?", [id])[0]?.count || 0;
     if (usageCount > 0) {
-      run2('UPDATE positive_actions SET status = "inactive" WHERE id = ?', [id]);
+      run('UPDATE positive_actions SET status = "inactive" WHERE id = ?', [id]);
       await persistDb();
       return res.json({ message: "Aturan dinonaktifkan karena telah digunakan dalam riwayat santri" });
     }
-    run2("DELETE FROM positive_actions WHERE id = ?", [id]);
+    run("DELETE FROM positive_actions WHERE id = ?", [id]);
     addTombstone(id, "positive_action");
-    await persistDb();
-    addTombstone(id, "positive_action");
-    await persistDb();
     logAudit({
       userName: actorName,
       action: "DELETE_POSITIVE_ACTION",
@@ -3757,6 +3802,7 @@ router10.delete("/:id", async (req, res) => {
       recordId: id,
       oldData: oldAction
     });
+    await persistDb();
     return res.json({ message: "Aturan kegiatan baik berhasil dihapus permanen" });
   } catch (err) {
     return res.status(500).json({ error: err.message });
@@ -3845,7 +3891,7 @@ router11.post("/", async (req, res) => {
       WHERE s.id = ?
     `, [studentId]);
     if (!student && studentName) {
-      run2(
+      run(
         `INSERT OR IGNORE INTO students (id, student_number, name, class, gender, academic_year, status)
          VALUES (?, ?, ?, ?, 'L', '2025/2026', 'active')`,
         [studentId, studentNis || studentId, studentName, studentClass || "-"]
@@ -3879,7 +3925,7 @@ router11.post("/", async (req, res) => {
     const halaqahName = division === "kesantrian" ? locationName || "Asrama & Kesantrian" : division === "akademik" ? locationName || "Ruang Kelas / KBM" : student.halaqah_name || "Halaqah Mandiri";
     const teacherName = supervisorName || student.teacher_name || actorName || "Pembimbing";
     const recordId = "pos_" + Math.random().toString(36).substring(2, 9) + Date.now().toString(36);
-    run2(
+    run(
       `INSERT INTO positive_records (
         id, student_id, division, action_id,
         action_name_snapshot, points_deducted, halaqah_id, halaqah_name_snapshot,
@@ -3941,7 +3987,7 @@ router11.put("/:id/cancel", async (req, res) => {
     if (record.status === "cancelled") {
       return res.status(400).json({ error: "Catatan ini sudah dalam status dibatalkan" });
     }
-    run2(
+    run(
       `UPDATE positive_records
        SET status = 'cancelled',
            cancelled_at = datetime('now', 'localtime'),
@@ -3950,7 +3996,6 @@ router11.put("/:id/cancel", async (req, res) => {
        WHERE id = ?`,
       [actorName, reason.trim(), id]
     );
-    await persistDb();
     logAudit({
       userName: actorName,
       action: "CANCEL_POSITIVE_RECORD",
@@ -3959,6 +4004,7 @@ router11.put("/:id/cancel", async (req, res) => {
       oldData: { status: "active", points: record.points_deducted },
       newData: { status: "cancelled", reason: reason.trim() }
     });
+    await persistDb();
     return res.json({ success: true, message: "Catatan kebaikan berhasil dibatalkan" });
   } catch (err) {
     return res.status(500).json({ error: err.message });
@@ -3972,9 +4018,8 @@ router11.delete("/:id", async (req, res) => {
     if (!record) {
       return res.json({ success: true, message: "Catatan kebaikan sudah tidak ada atau telah dihapus" });
     }
-    run2("DELETE FROM positive_records WHERE id = ?", [id]);
+    run("DELETE FROM positive_records WHERE id = ?", [id]);
     addTombstone(id, "positive_record");
-    await persistDb();
     logAudit({
       userName: actorName,
       action: "DELETE_POSITIVE_RECORD",
@@ -3982,6 +4027,7 @@ router11.delete("/:id", async (req, res) => {
       recordId: id,
       oldData: record
     });
+    await persistDb();
     return res.json({ success: true, message: "Catatan kebaikan berhasil dihapus permanen" });
   } catch (err) {
     return res.status(500).json({ error: err.message });
@@ -4001,7 +4047,7 @@ router11.post("/bulk-delete", async (req, res) => {
         skipped.push(id);
         continue;
       }
-      run2("DELETE FROM positive_records WHERE id = ?", [id]);
+      run("DELETE FROM positive_records WHERE id = ?", [id]);
       addTombstone(id, "positive_record");
       logAudit({
         userName: actorName,
@@ -4052,8 +4098,8 @@ router12.get("/state", (req, res) => {
 router12.post("/state", async (req, res) => {
   try {
     const cloud = getActiveCloudProvider();
-    const { clientState, delta } = req.body || {};
-    if (cloud.isConnected && clientState) {
+    const { clientState, delta, forceRestore } = req.body || {};
+    if (cloud.isConnected && clientState && !forceRestore) {
       console.warn("[Sync] Ignored unverified clientState overwrite while cloud database is active.");
       return res.json({
         success: true,
@@ -4064,6 +4110,7 @@ router12.post("/state", async (req, res) => {
     }
     if (clientState && (Array.isArray(clientState.students) || Array.isArray(clientState.users) || Array.isArray(clientState.violations))) {
       importDatabaseState(clientState);
+      reconcileTeachersAndUsers();
       await persistDb();
       return res.json({
         success: true,
@@ -4075,58 +4122,58 @@ router12.post("/state", async (req, res) => {
     if (delta) {
       if (Array.isArray(delta.deletedStudentIds)) {
         for (const id of delta.deletedStudentIds) {
-          run2("DELETE FROM student_halaqah_history WHERE student_id = ?", [id]);
-          run2("DELETE FROM violation_records WHERE student_id = ?", [id]);
-          run2("DELETE FROM positive_records WHERE student_id = ?", [id]);
-          run2("DELETE FROM students WHERE id = ?", [id]);
+          run("DELETE FROM student_halaqah_history WHERE student_id = ?", [id]);
+          run("DELETE FROM violation_records WHERE student_id = ?", [id]);
+          run("DELETE FROM positive_records WHERE student_id = ?", [id]);
+          run("DELETE FROM students WHERE id = ?", [id]);
           addTombstone(id, "student");
         }
       }
       if (Array.isArray(delta.deletedRecordIds)) {
         for (const id of delta.deletedRecordIds) {
-          run2("DELETE FROM violation_records WHERE id = ?", [id]);
+          run("DELETE FROM violation_records WHERE id = ?", [id]);
           addTombstone(id, "record");
         }
       }
       if (Array.isArray(delta.deletedPosRecordIds)) {
         for (const id of delta.deletedPosRecordIds) {
-          run2("DELETE FROM positive_records WHERE id = ?", [id]);
+          run("DELETE FROM positive_records WHERE id = ?", [id]);
           addTombstone(id, "positive_record");
         }
       }
       if (Array.isArray(delta.deletedHalaqahIds)) {
         for (const id of delta.deletedHalaqahIds) {
-          run2("UPDATE students SET halaqah_id = NULL WHERE halaqah_id = ?", [id]);
-          run2("DELETE FROM halaqah WHERE id = ?", [id]);
+          run("UPDATE students SET halaqah_id = NULL WHERE halaqah_id = ?", [id]);
+          run("DELETE FROM halaqah WHERE id = ?", [id]);
           addTombstone(id, "halaqah");
         }
       }
       if (Array.isArray(delta.deletedTeacherIds)) {
         for (const id of delta.deletedTeacherIds) {
-          run2("UPDATE halaqah SET teacher_id = NULL WHERE teacher_id = ?", [id]);
-          run2("DELETE FROM teachers WHERE id = ?", [id]);
+          run("UPDATE halaqah SET teacher_id = NULL WHERE teacher_id = ?", [id]);
+          run("DELETE FROM teachers WHERE id = ?", [id]);
           addTombstone(id, "teacher");
         }
       }
       if (Array.isArray(delta.deletedUserIds)) {
         for (const id of delta.deletedUserIds) {
           if (id !== "usr_admin_imbs") {
-            run2("DELETE FROM users WHERE id = ?", [id]);
+            run("DELETE FROM users WHERE id = ?", [id]);
             addTombstone(id, "user");
           }
         }
       }
       if (Array.isArray(delta.deletedViolationIds)) {
         for (const id of delta.deletedViolationIds) {
-          run2("UPDATE violation_records SET violation_id = NULL WHERE violation_id = ?", [id]);
-          run2("DELETE FROM violations WHERE id = ?", [id]);
+          run("UPDATE violation_records SET violation_id = NULL WHERE violation_id = ?", [id]);
+          run("DELETE FROM violations WHERE id = ?", [id]);
           addTombstone(id, "violation");
         }
       }
       if (Array.isArray(delta.deletedActionIds)) {
         for (const id of delta.deletedActionIds) {
-          run2("UPDATE positive_records SET action_id = NULL WHERE action_id = ?", [id]);
-          run2("DELETE FROM positive_actions WHERE id = ?", [id]);
+          run("UPDATE positive_records SET action_id = NULL WHERE action_id = ?", [id]);
+          run("DELETE FROM positive_actions WHERE id = ?", [id]);
           addTombstone(id, "positive_action");
         }
       }
@@ -4134,7 +4181,7 @@ router12.post("/state", async (req, res) => {
         for (const s of delta.createdStudents) {
           const exists = get("SELECT id FROM students WHERE id = ? OR student_number = ?", [s.id, s.student_number]);
           if (!exists) {
-            run2(
+            run(
               `INSERT INTO students (id, student_number, name, class, gender, halaqah_id, academic_year, status, created_at)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
               [
@@ -4156,7 +4203,7 @@ router12.post("/state", async (req, res) => {
         for (const h of delta.createdHalaqahs) {
           const exists = get("SELECT id FROM halaqah WHERE id = ?", [h.id]);
           if (!exists) {
-            run2(
+            run(
               `INSERT INTO halaqah (id, name, teacher_id, schedule, location, academic_year, status, created_at)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
               [
@@ -4177,7 +4224,7 @@ router12.post("/state", async (req, res) => {
         for (const t of delta.createdTeachers) {
           const exists = get("SELECT id FROM teachers WHERE id = ?", [t.id]);
           if (!exists) {
-            run2(
+            run(
               `INSERT INTO teachers (id, user_id, name, phone, status, created_at)
                VALUES (?, ?, ?, ?, ?, ?)`,
               [t.id, t.user_id || null, t.name, t.phone || "", t.status || "active", t.created_at || (/* @__PURE__ */ new Date()).toISOString()]
@@ -4189,7 +4236,7 @@ router12.post("/state", async (req, res) => {
         for (const r of delta.createdRecords) {
           const exists = get("SELECT id FROM violation_records WHERE id = ?", [r.id]);
           if (!exists) {
-            run2(
+            run(
               `INSERT INTO violation_records (
                 id, student_id, division, halaqah_id, teacher_id, violation_id,
                 violation_name_snapshot, points_snapshot, halaqah_name_snapshot,
@@ -4209,7 +4256,7 @@ router12.post("/state", async (req, res) => {
                 r.teacher_name_snapshot || "Pembina",
                 r.student_class_snapshot || "-",
                 r.academic_year_snapshot || "2025/2026",
-                r.date || (/* @__PURE__ */ new Date()).toISOString().split("T")[0],
+                r.date || getWibDateString(),
                 r.time || "00:00",
                 r.notes || "",
                 r.status || "active",
@@ -4224,7 +4271,7 @@ router12.post("/state", async (req, res) => {
         for (const pr of delta.createdPosRecords) {
           const exists = get("SELECT id FROM positive_records WHERE id = ?", [pr.id]);
           if (!exists) {
-            run2(
+            run(
               `INSERT INTO positive_records (
                 id, student_id, division, action_id, action_name_snapshot, points_deducted,
                 halaqah_id, halaqah_name_snapshot, teacher_id, teacher_name_snapshot,
@@ -4243,7 +4290,7 @@ router12.post("/state", async (req, res) => {
                 pr.teacher_name_snapshot || "Pembina",
                 pr.student_class_snapshot || "-",
                 pr.academic_year_snapshot || "2025/2026",
-                pr.date || (/* @__PURE__ */ new Date()).toISOString().split("T")[0],
+                pr.date || getWibDateString(),
                 pr.time || "00:00",
                 pr.notes || "",
                 pr.status || "active",
@@ -4258,7 +4305,7 @@ router12.post("/state", async (req, res) => {
         for (const u of delta.createdUsers) {
           const exists = get("SELECT id FROM users WHERE id = ? OR LOWER(email) = ?", [u.id, (u.email || "").toLowerCase()]);
           if (!exists) {
-            run2(
+            run(
               `INSERT INTO users (id, name, email, password_hash, role, status, created_at)
                VALUES (?, ?, ?, ?, ?, ?, ?)`,
               [u.id, u.name, (u.email || "").toLowerCase(), u.password || "admin123", u.role || "teacher", u.status || "active", u.created_at || (/* @__PURE__ */ new Date()).toISOString()]
@@ -4268,17 +4315,17 @@ router12.post("/state", async (req, res) => {
       }
       if (delta.cancelledRecords && typeof delta.cancelledRecords === "object") {
         for (const [id, reason] of Object.entries(delta.cancelledRecords)) {
-          run2("UPDATE violation_records SET status = 'cancelled', cancellation_reason = ? WHERE id = ?", [reason, id]);
+          run("UPDATE violation_records SET status = 'cancelled', cancellation_reason = ? WHERE id = ?", [reason, id]);
         }
       }
       if (delta.cancelledPosRecords && typeof delta.cancelledPosRecords === "object") {
         for (const [id, reason] of Object.entries(delta.cancelledPosRecords)) {
-          run2("UPDATE positive_records SET status = 'cancelled', cancellation_reason = ? WHERE id = ?", [reason, id]);
+          run("UPDATE positive_records SET status = 'cancelled', cancellation_reason = ? WHERE id = ?", [reason, id]);
         }
       }
       if (delta.updatedStudents && typeof delta.updatedStudents === "object") {
         for (const [id, up] of Object.entries(delta.updatedStudents)) {
-          run2(
+          run(
             `UPDATE students SET
               name = COALESCE(?, name),
               student_number = COALESCE(?, student_number),
@@ -4291,7 +4338,7 @@ router12.post("/state", async (req, res) => {
       }
       if (delta.updatedHalaqahs && typeof delta.updatedHalaqahs === "object") {
         for (const [id, up] of Object.entries(delta.updatedHalaqahs)) {
-          run2(
+          run(
             `UPDATE halaqah SET
               name = COALESCE(?, name),
               teacher_id = COALESCE(?, teacher_id),
@@ -4304,7 +4351,7 @@ router12.post("/state", async (req, res) => {
       }
       if (delta.updatedTeachers && typeof delta.updatedTeachers === "object") {
         for (const [id, up] of Object.entries(delta.updatedTeachers)) {
-          run2(
+          run(
             `UPDATE teachers SET
               name = COALESCE(?, name),
               phone = COALESCE(?, phone),
@@ -4316,7 +4363,7 @@ router12.post("/state", async (req, res) => {
       }
       if (delta.updatedUsers && typeof delta.updatedUsers === "object") {
         for (const [id, up] of Object.entries(delta.updatedUsers)) {
-          run2(
+          run(
             `UPDATE users SET
               name = COALESCE(?, name),
               email = COALESCE(?, email),
@@ -4327,6 +4374,7 @@ router12.post("/state", async (req, res) => {
           );
         }
       }
+      reconcileTeachersAndUsers();
       await persistDb();
     }
     const state = exportDatabaseState();
@@ -4344,7 +4392,7 @@ router12.post("/state", async (req, res) => {
 router12.post("/reset", async (req, res) => {
   try {
     const { actorName = "Admin" } = req.body || {};
-    run2("DELETE FROM tombstones;");
+    run("DELETE FROM tombstones;");
     seedDatabase();
     await persistDb();
     console.log(`[SYNC_RESET] Database berhasil di-reset oleh ${actorName}`);
@@ -4396,11 +4444,20 @@ async function ensureDbInitialized() {
         if (hasData) {
           console.log("Memuat data dari Cloud Snapshot...");
           importDatabaseState(cloudSnapshot);
+          const beforeTeachers = query("SELECT COUNT(*) as c FROM teachers")[0]?.c || 0;
+          const beforeHalaqah = query("SELECT COUNT(*) as c FROM halaqah")[0]?.c || 0;
+          const beforeStudents = query("SELECT COUNT(*) as c FROM students")[0]?.c || 0;
           seedTeachersIfEmpty();
           seedHalaqahIfEmpty();
           seedStudentsIfEmpty();
-          reconcileTeachersAndUsers();
-          await persistDb();
+          const afterTeachers = query("SELECT COUNT(*) as c FROM teachers")[0]?.c || 0;
+          const afterHalaqah = query("SELECT COUNT(*) as c FROM halaqah")[0]?.c || 0;
+          const afterStudents = query("SELECT COUNT(*) as c FROM students")[0]?.c || 0;
+          const didSeed = afterTeachers !== beforeTeachers || afterHalaqah !== beforeHalaqah || afterStudents !== beforeStudents;
+          const reconciled = reconcileTeachersAndUsers();
+          if (didSeed || reconciled) {
+            await persistDb();
+          }
         } else {
           console.log("Cloud snapshot belum ada atau kosong, melakukan seeding awal...");
           seedDatabase();

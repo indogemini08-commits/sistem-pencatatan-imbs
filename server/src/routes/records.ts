@@ -7,6 +7,7 @@ import {
   addDaysToDateString,
   getLastNMonthsWib,
 } from '../utils/dateHelper';
+import { getStudentPointsSummary } from '../utils/pointCalculator';
 
 const router = Router();
 
@@ -192,10 +193,11 @@ router.post('/', async (req: Request, res: Response) => {
     if (actualViolationId) {
       let violation = get<any>('SELECT * FROM violations WHERE id = ?', [actualViolationId]);
       if (!violation && violationName) {
+        const custSuffix = Math.random().toString(36).substring(2, 6).toUpperCase();
         run(
           `INSERT OR IGNORE INTO violations (id, code, name, division, category, description, default_points, status)
            VALUES (?, ?, ?, ?, 'Kedisiplinan', '', ?, 'active')`,
-          [actualViolationId, 'CUST_' + String(actualViolationId).substring(0, 5), violationName, division || 'tahfizh', Number(points || 5)]
+          [actualViolationId, `CUST_${custSuffix}_${String(actualViolationId).substring(0, 4)}`, violationName, division || 'tahfizh', Number(points || 5)]
         );
         violation = get<any>('SELECT * FROM violations WHERE id = ?', [actualViolationId]);
       }
@@ -306,20 +308,12 @@ router.post('/', async (req: Request, res: Response) => {
       ]
     );
 
-    // Calculate new total points for this student
-    const totalPointsRow = get<any>(`
-      SELECT COALESCE(SUM(points_snapshot), 0) as total,
-             COALESCE(SUM(CASE WHEN division = 'tahfizh' THEN points_snapshot ELSE 0 END), 0) as tahfizh_points,
-             COALESCE(SUM(CASE WHEN division = 'kesantrian' THEN points_snapshot ELSE 0 END), 0) as kesantrian_points,
-             COALESCE(SUM(CASE WHEN division = 'akademik' THEN points_snapshot ELSE 0 END), 0) as akademik_points
-      FROM violation_records
-      WHERE student_id = ? AND status = 'active'
-    `, [student.id]);
-
-    const newTotalPoints = Number(totalPointsRow?.total || 0);
-    const tahfizhPoints = Number(totalPointsRow?.tahfizh_points || 0);
-    const kesantrianPoints = Number(totalPointsRow?.kesantrian_points || 0);
-    const akademikPoints = Number(totalPointsRow?.akademik_points || 0);
+    // Calculate new net total points for this student (violations minus approved positive deductions per division)
+    const pointsSummary = getStudentPointsSummary(student.id);
+    const newTotalPoints = pointsSummary.total_points;
+    const tahfizhPoints = pointsSummary.tahfizh_points;
+    const kesantrianPoints = pointsSummary.kesantrian_points;
+    const akademikPoints = pointsSummary.akademik_points;
 
     logAudit({
       userName: createdBy,
@@ -377,7 +371,6 @@ router.put('/:id/cancel', async (req: Request, res: Response) => {
        WHERE id = ?`,
       [actorName, cancellationReason || 'Dibatalkan oleh pengawas', id]
     );
-    await persistDb();
 
     logAudit({
       userName: actorName,
@@ -387,6 +380,8 @@ router.put('/:id/cancel', async (req: Request, res: Response) => {
       oldData: { status: 'active', points: record.points_snapshot },
       newData: { status: 'cancelled', reason: cancellationReason },
     });
+
+    await persistDb();
 
     return res.json({ success: true, message: 'Catatan pelanggaran berhasil dibatalkan. Total poin santri telah diperbarui otomatis.' });
   } catch (err: any) {
@@ -407,7 +402,6 @@ router.delete('/:id', async (req: Request, res: Response) => {
 
     run('DELETE FROM violation_records WHERE id = ?', [id]);
     addTombstone(id, 'record');
-    await persistDb();
 
     logAudit({
       userName: actorName,
@@ -416,6 +410,8 @@ router.delete('/:id', async (req: Request, res: Response) => {
       recordId: id,
       oldData: record,
     });
+
+    await persistDb();
 
     return res.json({ success: true, message: 'Catatan pelanggaran berhasil dihapus permanen' });
   } catch (err: any) {
@@ -471,8 +467,13 @@ router.get('/stats', (req: Request, res: Response) => {
     const today = getWibDateString();
     const currentMonth = today.substring(0, 7);
 
-    const hasDivisionFilter = division && division !== 'all';
-    const divisionFilterSql = hasDivisionFilter ? `AND vr.division = '${division}'` : '';
+    const validDivision =
+      division === 'tahfizh' || division === 'kesantrian' || division === 'akademik'
+        ? division
+        : null;
+    const hasDivisionFilter = Boolean(validDivision);
+    const divisionFilterSql = validDivision ? `AND vr.division = '${validDivision}'` : '';
+    const positiveDivisionFilterSql = validDivision ? `AND pr.division = '${validDivision}'` : '';
 
     const totalStudents = get<any>('SELECT COUNT(*) as count FROM students WHERE status = "active"')?.count || 0;
     const totalTeachers = get<any>('SELECT COUNT(*) as count FROM teachers WHERE status = "active"')?.count || 0;
@@ -493,8 +494,8 @@ router.get('/stats', (req: Request, res: Response) => {
     const todayCount = get<any>(`SELECT COUNT(*) as count FROM violation_records vr JOIN students s ON s.id = vr.student_id AND s.status = "active" WHERE vr.date = ? AND vr.status = "active" ${divisionFilterSql}`, [today])?.count || 0;
     const monthCount = get<any>(`SELECT COUNT(*) as count FROM violation_records vr JOIN students s ON s.id = vr.student_id AND s.status = "active" WHERE vr.date LIKE ? AND vr.status = "active" ${divisionFilterSql}`, [`${currentMonth}%`])?.count || 0;
 
-    const totalPositiveRecords = get<any>(`SELECT COUNT(*) as count FROM positive_records pr JOIN students s ON s.id = pr.student_id AND s.status = "active" WHERE pr.status = "active" ${hasDivisionFilter ? `AND pr.division = '${division}'` : ''}`)?.count || 0;
-    const totalPointsDeducted = get<any>(`SELECT COALESCE(SUM(pr.points_deducted), 0) as total FROM positive_records pr JOIN students s ON s.id = pr.student_id AND s.status = "active" WHERE pr.status = "active" ${hasDivisionFilter ? `AND pr.division = '${division}'` : ''}`)?.total || 0;
+    const totalPositiveRecords = get<any>(`SELECT COUNT(*) as count FROM positive_records pr JOIN students s ON s.id = pr.student_id AND s.status = "active" WHERE pr.status = "active" ${positiveDivisionFilterSql}`)?.count || 0;
+    const totalPointsDeducted = get<any>(`SELECT COALESCE(SUM(pr.points_deducted), 0) as total FROM positive_records pr JOIN students s ON s.id = pr.student_id AND s.status = "active" WHERE pr.status = "active" ${positiveDivisionFilterSql}`)?.total || 0;
 
     const tahfizhDeductedPoints = get<any>('SELECT COALESCE(SUM(pr.points_deducted), 0) as total FROM positive_records pr JOIN students s ON s.id = pr.student_id AND s.status = "active" WHERE pr.status = "active" AND pr.division = "tahfizh"')?.total || 0;
     const kesantrianDeductedPoints = get<any>('SELECT COALESCE(SUM(pr.points_deducted), 0) as total FROM positive_records pr JOIN students s ON s.id = pr.student_id AND s.status = "active" WHERE pr.status = "active" AND pr.division = "kesantrian"')?.total || 0;
@@ -532,7 +533,7 @@ router.get('/stats', (req: Request, res: Response) => {
       LEFT JOIN halaqah h ON h.id = s.halaqah_id
       JOIN violation_records vr ON vr.student_id = s.id AND vr.status = 'active'
       WHERE s.status = 'active'
-      ${hasDivisionFilter ? `AND vr.division = '${division}'` : ''}
+      ${divisionFilterSql}
       GROUP BY s.id
     `);
 
@@ -548,8 +549,8 @@ router.get('/stats', (req: Request, res: Response) => {
       const netTahfizh = Math.max(0, grossTahfizh - deductedTahfizh);
       const netKesantrian = Math.max(0, grossKesantrian - deductedKesantrian);
       const netAkademik = Math.max(0, grossAkademik - deductedAkademik);
-      const netTotal = hasDivisionFilter
-        ? (division === 'tahfizh' ? netTahfizh : division === 'kesantrian' ? netKesantrian : netAkademik)
+      const netTotal = validDivision
+        ? (validDivision === 'tahfizh' ? netTahfizh : validDivision === 'kesantrian' ? netKesantrian : netAkademik)
         : (netTahfizh + netKesantrian + netAkademik);
 
       return {
@@ -631,7 +632,7 @@ router.get('/stats', (req: Request, res: Response) => {
              COALESCE(SUM(pr.points_deducted), 0) as points
       FROM positive_records pr
       JOIN students s ON s.id = pr.student_id AND s.status = 'active'
-      WHERE pr.status = 'active' AND pr.date >= ? AND pr.date <= ? ${hasDivisionFilter ? `AND pr.division = '${division}'` : ''}
+      WHERE pr.status = 'active' AND pr.date >= ? AND pr.date <= ? ${positiveDivisionFilterSql}
       GROUP BY pr.date, pr.division
     `, [weekStartDate, weekEndDate]);
 
@@ -682,7 +683,7 @@ router.get('/stats', (req: Request, res: Response) => {
              COALESCE(SUM(pr.points_deducted), 0) as points
       FROM positive_records pr
       JOIN students s ON s.id = pr.student_id AND s.status = 'active'
-      WHERE pr.status = 'active' AND pr.date LIKE ? ${hasDivisionFilter ? `AND pr.division = '${division}'` : ''}
+      WHERE pr.status = 'active' AND pr.date LIKE ? ${positiveDivisionFilterSql}
       GROUP BY pr.date, pr.division
     `, [`${monthYearStr}%`]);
 
@@ -778,7 +779,7 @@ router.get('/stats', (req: Request, res: Response) => {
              COALESCE(SUM(pr.points_deducted), 0) as points
       FROM positive_records pr
       JOIN students s ON s.id = pr.student_id AND s.status = 'active'
-      WHERE pr.status = 'active' ${hasDivisionFilter ? `AND pr.division = '${division}'` : ''}
+      WHERE pr.status = 'active' ${positiveDivisionFilterSql}
       GROUP BY month
     `);
 

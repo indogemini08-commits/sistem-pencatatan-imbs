@@ -1,6 +1,6 @@
 import express from 'express';
 import cors from 'cors';
-import { getDb, importDatabaseState, persistDb } from './db/database';
+import { getDb, importDatabaseState, persistDb, query } from './db/database';
 import { seedDatabase, seedTeachersIfEmpty, seedHalaqahIfEmpty, seedStudentsIfEmpty } from './db/seed';
 import { loadCloudSnapshot, checkAndSyncCloudSnapshot } from './db/cloudStorage';
 import { reconcileTeachersAndUsers } from './utils/teacherSync';
@@ -73,11 +73,23 @@ export async function ensureDbInitialized(): Promise<void> {
         if (hasData) {
           console.log('Memuat data dari Cloud Snapshot...');
           importDatabaseState(cloudSnapshot);
+          const beforeTeachers = query<{ c: number }>('SELECT COUNT(*) as c FROM teachers')[0]?.c || 0;
+          const beforeHalaqah = query<{ c: number }>('SELECT COUNT(*) as c FROM halaqah')[0]?.c || 0;
+          const beforeStudents = query<{ c: number }>('SELECT COUNT(*) as c FROM students')[0]?.c || 0;
           seedTeachersIfEmpty();
           seedHalaqahIfEmpty();
           seedStudentsIfEmpty();
-          reconcileTeachersAndUsers();
-          await persistDb();
+          const afterTeachers = query<{ c: number }>('SELECT COUNT(*) as c FROM teachers')[0]?.c || 0;
+          const afterHalaqah = query<{ c: number }>('SELECT COUNT(*) as c FROM halaqah')[0]?.c || 0;
+          const afterStudents = query<{ c: number }>('SELECT COUNT(*) as c FROM students')[0]?.c || 0;
+          const didSeed =
+            afterTeachers !== beforeTeachers ||
+            afterHalaqah !== beforeHalaqah ||
+            afterStudents !== beforeStudents;
+          const reconciled = reconcileTeachersAndUsers();
+          if (didSeed || reconciled) {
+            await persistDb();
+          }
         } else {
           console.log('Cloud snapshot belum ada atau kosong, melakukan seeding awal...');
           seedDatabase();

@@ -26,6 +26,7 @@ import { storageSync } from '../services/storageSync';
 import { exportToExcel } from '../utils/excelHelper';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { getLocalDateString } from '../utils/dateHelper';
+import { getAccessibleHalaqahsForUser, normalizePersonName } from '../utils/halaqahHelper';
 
 interface PositiveRecordsPageProps {
   currentUser: UserType | null;
@@ -75,7 +76,11 @@ export const PositiveRecordsPage: React.FC<PositiveRecordsPageProps> = ({
     loadRecords();
 
     const handleDataChanged = (e: any) => {
-      if (!e?.detail?.resource || e?.detail?.resource === 'positive_record' || e?.detail?.resource === 'student' || e?.detail?.resource === 'all') {
+      const resource = e?.detail?.resource;
+      if (
+        !resource ||
+        ['positive_record', 'positive-record', 'student', 'halaqah', 'teachers', 'all'].includes(resource)
+      ) {
         loadRecords();
       }
     };
@@ -93,8 +98,26 @@ export const PositiveRecordsPage: React.FC<PositiveRecordsPageProps> = ({
       if (filterDivision !== 'all') {
         params.division = filterDivision;
       }
-      const data = await api.positiveRecords.list(params);
-      setRecords(data);
+      if (currentUser?.role === 'teacher') {
+        const [data, hList, tList] = await Promise.all([
+          api.positiveRecords.list(params),
+          api.halaqah.list(),
+          api.teachers.list(),
+        ]);
+        const myHalaqahs = getAccessibleHalaqahsForUser(hList, currentUser, tList);
+        const myHalaqahIds = new Set(myHalaqahs.map((h) => h.id));
+        const normUser = normalizePersonName(currentUser.name);
+        const scoped = data.filter(
+          (r) =>
+            r.division === 'kesantrian' ||
+            (r.halaqah_id && myHalaqahIds.has(r.halaqah_id)) ||
+            (normUser && r.teacher_name_snapshot && normalizePersonName(r.teacher_name_snapshot) === normUser)
+        );
+        setRecords(scoped);
+      } else {
+        const data = await api.positiveRecords.list(params);
+        setRecords(data);
+      }
     } catch (err: any) {
       console.error('Gagal memuat catatan kebaikan:', err);
     } finally {
@@ -436,25 +459,25 @@ export const PositiveRecordsPage: React.FC<PositiveRecordsPageProps> = ({
             </select>
           </div>
 
-          <div className="grid grid-cols-2 sm:contents gap-2">
-            <div>
+          <div className="grid grid-cols-1 min-[400px]:grid-cols-2 sm:contents gap-2">
+            <div className="min-w-0">
               <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1 sm:hidden">Dari Tgl:</label>
               <input
                 type="date"
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
-                className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#161d31] text-slate-900 dark:text-white focus:border-emerald-500 min-h-[42px] outline-none"
+                className="w-full min-w-0 px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#161d31] text-slate-900 dark:text-white focus:border-emerald-500 min-h-[42px] outline-none"
                 title="Dari Tanggal"
               />
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1 sm:hidden">Sampai Tgl:</label>
               <input
                 type="date"
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
-                className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#161d31] text-slate-900 dark:text-white focus:border-emerald-500 min-h-[42px] outline-none"
+                className="w-full min-w-0 px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#161d31] text-slate-900 dark:text-white focus:border-emerald-500 min-h-[42px] outline-none"
                 title="Sampai Tanggal"
               />
             </div>

@@ -39,6 +39,16 @@ export const AuditLogPage: React.FC = () => {
         return <span className="px-2.5 py-0.5 rounded-lg bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400 font-bold border border-rose-200 dark:border-rose-500/20">Catat Pelanggaran</span>;
       case 'CANCEL_VIOLATION_RECORD':
         return <span className="px-2.5 py-0.5 rounded-lg bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 font-bold border border-amber-200 dark:border-amber-500/20">Batalkan Pelanggaran</span>;
+      case 'HARD_DELETE_VIOLATION_RECORD':
+      case 'BULK_DELETE_RECORDS':
+        return <span className="px-2.5 py-0.5 rounded-lg bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-400 font-bold border border-red-200 dark:border-red-500/20">Hapus Catatan</span>;
+      case 'RECORD_POSITIVE_ACTION':
+        return <span className="px-2.5 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 font-bold border border-emerald-200 dark:border-emerald-500/20">Catat Kebaikan</span>;
+      case 'CANCEL_POSITIVE_ACTION':
+      case 'CANCEL_POSITIVE_RECORD':
+        return <span className="px-2.5 py-0.5 rounded-lg bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 font-bold border border-amber-200 dark:border-amber-500/20">Batalkan Kebaikan</span>;
+      case 'DELETE_POSITIVE_RECORD':
+        return <span className="px-2.5 py-0.5 rounded-lg bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-400 font-bold border border-red-200 dark:border-red-500/20">Hapus Kebaikan</span>;
       case 'CREATE_STUDENT':
         return <span className="px-2.5 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 font-bold border border-emerald-200 dark:border-emerald-500/20">Tambah Santri</span>;
       case 'UPDATE_STUDENT':
@@ -49,6 +59,15 @@ export const AuditLogPage: React.FC = () => {
         return <span className="px-2.5 py-0.5 rounded-lg bg-purple-50 dark:bg-purple-500/10 text-purple-700 dark:text-purple-400 font-bold border border-purple-200 dark:border-purple-500/20">Import Excel</span>;
       case 'CREATE_USER':
         return <span className="px-2.5 py-0.5 rounded-lg bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 font-bold border border-indigo-200 dark:border-indigo-500/20">Tambah Akun</span>;
+      case 'UPDATE_USER':
+        return <span className="px-2.5 py-0.5 rounded-lg bg-blue-50 dark:bg-blue-500/10 text-blue-700 dark:text-blue-400 font-bold border border-blue-200 dark:border-blue-500/20">Edit Akun</span>;
+      case 'DELETE_USER':
+        return <span className="px-2.5 py-0.5 rounded-lg bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-400 font-bold border border-red-200 dark:border-red-500/20">Hapus Akun</span>;
+      case 'CHANGE_PASSWORD':
+        return <span className="px-2.5 py-0.5 rounded-lg bg-teal-50 dark:bg-teal-500/10 text-teal-700 dark:text-teal-400 font-bold border border-teal-200 dark:border-teal-500/20">Ganti Kata Sandi</span>;
+      case 'UPDATE_SCHOOL_SETTINGS':
+      case 'UPDATE_POINT_THRESHOLDS':
+        return <span className="px-2.5 py-0.5 rounded-lg bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-400 font-bold border border-violet-200 dark:border-violet-500/20">Ubah Pengaturan</span>;
       case 'LOGIN':
         return <span className="px-2.5 py-0.5 rounded-lg bg-slate-100 dark:bg-white/[0.06] text-slate-700 dark:text-slate-300 font-bold border border-slate-200 dark:border-white/[0.1]">Login Pengguna</span>;
       default:

@@ -43,7 +43,7 @@ router.post('/', async (req: Request, res: Response) => {
     let cleanCode = code ? code.trim().toUpperCase() : '';
     if (!cleanCode) {
       const prefix = cleanDivision === 'kesantrian' ? 'KS' : cleanDivision === 'akademik' ? 'AK' : 'P';
-      const last = get<any>(`SELECT code FROM violations WHERE code LIKE "${prefix}%" ORDER BY code DESC LIMIT 1`);
+      const last = get<any>('SELECT code FROM violations WHERE code LIKE ? ORDER BY code DESC LIMIT 1', [`${prefix}%`]);
       if (last && last.code.startsWith(prefix)) {
         const numPart = parseInt(last.code.replace(prefix, ''), 10);
         if (!isNaN(numPart)) {
@@ -68,8 +68,6 @@ router.post('/', async (req: Request, res: Response) => {
       [violationId, cleanCode, name.trim(), cleanDivision, category, description || '', parseInt(defaultPoints, 10), status]
     );
 
-    await persistDb();
-
     logAudit({
       userName: actorName,
       action: 'CREATE_MASTER_VIOLATION',
@@ -77,6 +75,8 @@ router.post('/', async (req: Request, res: Response) => {
       recordId: violationId,
       newData: { code: cleanCode, name, division: cleanDivision, category, defaultPoints, description },
     });
+
+    await persistDb();
 
     return res.status(201).json({ message: 'Master pelanggaran berhasil ditambahkan', violationId });
   } catch (err: any) {
@@ -116,7 +116,6 @@ router.put('/:id', async (req: Request, res: Response) => {
        WHERE id = ?`,
       [cleanCode, updatedName, updatedDivision, updatedCategory, updatedPoints, updatedDesc, updatedStatus, id]
     );
-    await persistDb();
 
     logAudit({
       userName: actorName,
@@ -126,6 +125,8 @@ router.put('/:id', async (req: Request, res: Response) => {
       oldData: old,
       newData: { code: cleanCode, name: updatedName, division: updatedDivision, category: updatedCategory, default_points: updatedPoints, status: updatedStatus },
     });
+
+    await persistDb();
 
     return res.json({
       message: 'Master pelanggaran berhasil diperbarui. Catatan historis sebelumnya tetap aman dan tidak terpengaruh.',
@@ -189,7 +190,6 @@ router.delete('/:id', async (req: Request, res: Response) => {
     // We do not hard delete if there are historical records, or we nullify FK because records have snapshots!
     run('UPDATE violation_records SET violation_id = NULL WHERE violation_id = ?', [id]);
     run('DELETE FROM violations WHERE id = ?', [id]);
-    await persistDb();
 
     logAudit({
       userName: actorName,
@@ -198,6 +198,8 @@ router.delete('/:id', async (req: Request, res: Response) => {
       recordId: id,
       oldData: violation,
     });
+
+    await persistDb();
 
     return res.json({ message: 'Master pelanggaran berhasil dihapus' });
   } catch (err: any) {

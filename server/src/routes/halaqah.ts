@@ -1,5 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { query, get, run, logAudit, persistDb, addTombstone } from '../db/database';
+import { computeNetPointsFromRow, getPositiveDeductionsMap } from '../utils/pointCalculator';
+import { getWibDateString } from '../utils/dateHelper';
 
 const router = Router();
 
@@ -138,8 +140,8 @@ router.post('/transfer', async (req: Request, res: Response) => {
     const histId = 'hist_' + Math.random().toString(36).substring(2, 8);
     run(
       `INSERT INTO student_halaqah_history (id, student_id, halaqah_id, teacher_id, academic_year, class, start_date)
-       VALUES (?, ?, ?, ?, ?, ?, date('now', 'localtime'))`,
-      [histId, studentId, toHalaqahId, toTeacherId || null, student.academic_year || '2025/2026', student.class]
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [histId, studentId, toHalaqahId, toTeacherId || null, student.academic_year || '2025/2026', student.class, getWibDateString()]
     );
 
     logAudit({
@@ -182,20 +184,28 @@ router.get('/history', (req: Request, res: Response) => {
   }
 });
 
-// GET students inside halaqah
+// GET students inside halaqah (with accurate net points across divisions)
 router.get('/:id/students', (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const students = query<any>(`
       SELECT s.*,
-             COALESCE(SUM(CASE WHEN vr.status = 'active' THEN vr.points_snapshot ELSE 0 END), 0) as total_points
+             COALESCE(SUM(CASE WHEN vr.status = 'active' AND vr.division = 'tahfizh' THEN vr.points_snapshot ELSE 0 END), 0) as gross_tahfizh_points,
+             COALESCE(SUM(CASE WHEN vr.status = 'active' AND vr.division = 'kesantrian' THEN vr.points_snapshot ELSE 0 END), 0) as gross_kesantrian_points,
+             COALESCE(SUM(CASE WHEN vr.status = 'active' AND vr.division = 'akademik' THEN vr.points_snapshot ELSE 0 END), 0) as gross_akademik_points
       FROM students s
       LEFT JOIN violation_records vr ON vr.student_id = s.id
       WHERE s.halaqah_id = ? AND s.status = 'active'
       GROUP BY s.id
       ORDER BY s.name ASC
     `, [id]);
-    return res.json(students);
+
+    const deductionsMap = getPositiveDeductionsMap();
+    const enriched = students.map((s) => ({
+      ...s,
+      ...computeNetPointsFromRow(s, deductionsMap.get(s.id)),
+    }));
+    return res.json(enriched);
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }

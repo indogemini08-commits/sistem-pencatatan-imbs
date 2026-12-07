@@ -146,7 +146,7 @@ export const StudentDetailPage: React.FC<StudentDetailPageProps> = ({
   return (
     <div className="space-y-6 animate-scale-in">
       {/* Top Bar with Back Button & Print PDF */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <button
           onClick={onBack}
           className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white px-3 py-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"

@@ -156,9 +156,6 @@ router.delete('/:id', async (req: Request, res: Response) => {
 
     run('DELETE FROM positive_actions WHERE id = ?', [id]);
     addTombstone(id, 'positive_action');
-    await persistDb();
-    addTombstone(id, 'positive_action');
-    await persistDb();
 
     logAudit({
       userName: actorName,
@@ -167,6 +164,8 @@ router.delete('/:id', async (req: Request, res: Response) => {
       recordId: id,
       oldData: oldAction,
     });
+
+    await persistDb();
 
     return res.json({ message: 'Aturan kegiatan baik berhasil dihapus permanen' });
   } catch (err: any) {

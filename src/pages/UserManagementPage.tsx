@@ -173,7 +173,7 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
     setFormPassword(u.password || '');
     setFormRole(u.role);
     setFormStatus(u.status);
-    setFormPhone('');
+    setFormPhone((u as any).teacher_phone || '');
     setFormMustChangePassword(Boolean(u.must_change_password || u.mustChangePassword));
     setShowFormPassword(false);
     setFormError('');
@@ -201,6 +201,7 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
         role: formRole,
         status: formStatus,
         phone: formPhone,
+        must_change_password: formMustChangePassword ? 1 : 0,
         actorName: currentUser?.name || 'Admin',
       });
       setIsAddModalOpen(false);
@@ -235,6 +236,7 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
         password: formPassword || undefined,
         role: formRole,
         status: formStatus,
+        phone: formPhone,
         must_change_password: formMustChangePassword ? 1 : 0,
         actorName: currentUser?.name || 'Admin',
       });
@@ -245,24 +247,22 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
         email: cleanEmail,
         role: formRole,
         status: formStatus,
+        mustChangePassword: formMustChangePassword,
+        must_change_password: formMustChangePassword ? 1 : 0,
       };
 
       if (
         currentUser &&
         (userToEdit.id === currentUser.id || userToEdit.email.toLowerCase() === currentUser.email.toLowerCase())
       ) {
-        const fullCurrentUser = {
+        const mustChange = Boolean(updatedUser.must_change_password ?? updatedUser.mustChangePassword);
+        const fullCurrentUser: User = {
           ...currentUser,
-          name: cleanName,
-          email: cleanEmail,
-          role: formRole,
-          status: formStatus,
+          ...updatedUser,
+          mustChangePassword: mustChange,
+          must_change_password: mustChange ? 1 : 0,
         };
         onUserUpdated?.(fullCurrentUser);
-        localStorage.setItem('halaqah_user', JSON.stringify(fullCurrentUser));
-        if (sessionStorage.getItem('halaqah_user')) {
-          sessionStorage.setItem('halaqah_user', JSON.stringify(fullCurrentUser));
-        }
       }
 
       setIsEditModalOpen(false);
@@ -664,7 +664,7 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({
                     </div>
                   </div>
 
-                  {isAddModalOpen && (formRole === 'teacher' || formRole === 'guru') && (
+                  {(formRole === 'teacher' || (isAddModalOpen && formRole === 'guru')) && (
                     <div>
                       <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
                         <Phone className="w-3.5 h-3.5 text-emerald-600" />

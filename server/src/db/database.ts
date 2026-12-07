@@ -1,4 +1,4 @@
-import type { Database } from 'sql.js';
+import type { Database, SqlJsStatic } from 'sql.js';
 import fs from 'fs';
 import path from 'path';
 import { SCHEMA_SQL } from './schema';
@@ -9,16 +9,19 @@ const DATA_DIR = process.env.VERCEL
   : path.resolve(process.cwd(), 'server', 'data');
 const DB_FILE = path.join(DATA_DIR, 'halaqah.db');
 
-async function loadSqlJsEngine() {
+type InitSqlJsFn = (config?: any) => Promise<SqlJsStatic>;
+
+async function loadSqlJsEngine(): Promise<SqlJsStatic> {
   try {
     // @ts-ignore
     const asmMod = await import('sql.js/dist/sql-asm.js');
-    const initAsm = asmMod.default || asmMod;
+    const initAsm = (asmMod.default || asmMod) as unknown as InitSqlJsFn;
     return await initAsm();
   } catch (asmErr) {
     console.warn('sql-asm.js gagal dimuat, mencoba sql.js default:', asmErr);
     const mod = await import('sql.js');
-    const init = mod.default || mod;
+    const candidate = 'default' in mod ? (mod as { default: unknown }).default : mod;
+    const init = candidate as unknown as InitSqlJsFn;
     return await init();
   }
 }
@@ -360,6 +363,7 @@ export interface DatabaseSnapshot {
   school_settings: any[];
   point_thresholds: any[];
   tombstones?: any[];
+  audit_logs?: any[];
 }
 
 export function addTombstone(id: string, entityType: string) {
@@ -411,6 +415,11 @@ export function exportDatabaseState(): DatabaseSnapshot {
       state[t] = [];
     }
   }
+  try {
+    state.audit_logs = query('SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 300');
+  } catch {
+    state.audit_logs = [];
+  }
   return state as DatabaseSnapshot;
 }
 
@@ -429,6 +438,7 @@ export function importDatabaseState(snapshot: Partial<DatabaseSnapshot>): void {
     'positive_actions',
     'positive_records',
     'tombstones',
+    'audit_logs',
   ];
 
   db.run('PRAGMA foreign_keys = OFF;');
