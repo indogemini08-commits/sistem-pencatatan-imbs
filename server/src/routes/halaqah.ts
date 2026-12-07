@@ -162,22 +162,23 @@ router.post('/transfer', async (req: Request, res: Response) => {
 // GET halaqah history
 router.get('/history', (req: Request, res: Response) => {
   try {
-    const { studentId } = req.query;
-    let sql = `
-      SELECT shh.*, s.name as student_name, s.student_number, h.name as halaqah_name, t.name as teacher_name
-      FROM student_halaqah_history shh
-      JOIN students s ON s.id = shh.student_id
-      LEFT JOIN halaqah h ON h.id = shh.halaqah_id
-      LEFT JOIN teachers t ON t.id = shh.teacher_id
-      WHERE 1=1
-    `;
-    const params: any[] = [];
-    if (studentId) {
-      sql += ' AND shh.student_id = ?';
-      params.push(studentId);
-    }
-    sql += ' ORDER BY shh.start_date DESC';
-    const rows = query<any>(sql, params);
+    const rawStudentId = typeof req.query.studentId === 'string' ? req.query.studentId.trim() : '';
+    const params: any[] = rawStudentId ? [rawStudentId] : [];
+    const whereClause = rawStudentId ? 'WHERE shh.student_id = ?' : '';
+    const rows = query<any>(
+      [
+        'SELECT shh.*, s.name as student_name, s.student_number, h.name as halaqah_name, t.name as teacher_name',
+        'FROM student_halaqah_history shh',
+        'JOIN students s ON s.id = shh.student_id',
+        'LEFT JOIN halaqah h ON h.id = shh.halaqah_id',
+        'LEFT JOIN teachers t ON t.id = shh.teacher_id',
+        whereClause,
+        'ORDER BY shh.start_date DESC',
+      ]
+        .filter(Boolean)
+        .join(' '),
+      params
+    );
     return res.json(rows);
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
